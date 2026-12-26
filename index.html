@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PV-Prognose Gartenhaus-Inselanlage</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --green: #10b981;
+      --blue: #38bdf8;
+      --red: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
+    .kpi-value { font-size: 1.5rem; font-weight: 700; }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+    .chart-box { height: 320px; position: relative; margin-bottom: 20px; }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .status { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+    .error { color: var(--red); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 10px 8px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .ok { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .warn { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
+    .low { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>☀️ PV-Prognose Gartenhaus-Inselanlage</h1>
+        <div class="subtitle">Standort: 47.2613° N, 11.4497° O | 16° Neigung | Südost (135° Azimut) | Open-Meteo</div>
+      </div>
+      <button id="refreshBtn">Daten aktualisieren</button>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="kpi-label">Ertrag heute (geschätzt)</div>
+        <div class="kpi-value" id="kpiToday">—</div>
+        <div class="kpi-sub">kWh bei 0,91 kWp</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Ertrag morgen (geschätzt)</div>
+        <div class="kpi-value" id="kpiTomorrow">—</div>
+        <div class="kpi-sub">kWh bei 0,91 kWp</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Nutzbarer Speicher (50 % DoD)</div>
+        <div class="kpi-value" id="kpiBattery">3,00 kWh</div>
+        <div class="kpi-sub">24 V / 250 Ah (6,0 kWh brutto)</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Autarkie-Bilanz heute</div>
+        <div class="kpi-value" id="kpiBalance">—</div>
+        <div class="kpi-sub" id="kpiBalanceSub">abzgl. Tagesverbrauch</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <h2 style="font-size: 1.1rem; margin-bottom: 10px;">Stündliche Solar-Prognose (nächste 72 Stunden)</h2>
+      <div class="chart-box">
+        <canvas id="solarChart"></canvas>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <h2 style="font-size: 1.1rem; margin-bottom: 6px;">Tagesübersicht (7 Tage)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Datum</th>
+            <th>Ertrag (kWh)</th>
+            <th>Verbrauch (kWh)</th>
+            <th>Bilanz (kWh)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="dailyTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size: 1.1rem;">Anlagen-Parameter</h2>
+      <div class="settings-grid">
+        <div>
+          <label for="lat">Breitengrad (Lat)</label>
+          <input id="lat" type="number" step="0.0001" value="47.2612732" />
+        </div>
+        <div>
+          <label for="lon">Längengrad (Lon)</label>
+          <input id="lon" type="number" step="0.0001" value="11.4496998" />
+        </div>
+        <div>
+          <label for="tilt">Dachneigung (°)</label>
+          <input id="tilt" type="number" min="0" max="90" value="16" />
+        </div>
+        <div>
+          <label for="azimuth">Ausrichtung (Azimut, 0°=S, -45°=SO)</label>
+          <input id="azimuth" type="number" min="-180" max="180" value="-45" />
+        </div>
+        <div>
+          <label for="kwp">PV-Leistung (kWp)</label>
+          <input id="kwp" type="number" step="0.01" value="0.91" />
+        </div>
+        <div>
+          <label for="pr">System-Wirkungsgrad (PR)</label>
+          <input id="pr" type="number" step="0.01" min="0.5" max="1.0" value="0.80" />
+        </div>
+        <div>
+          <label for="consumption">Tagesverbrauch (kWh)</label>
+          <input id="consumption" type="number" step="0.1" value="1.5" />
+        </div>
+        <div>
+          <label for="batBrutto">Speicher brutto (kWh)</label>
+          <input id="batBrutto" type="number" step="0.1" value="6.0" />
+        </div>
+      </div>
+      <div class="status" id="status">Bereit.</div>
+    </div>
+  </div>
+
+  <script>
+    let chart;
+
+    function getParams() {
+      return {
+        lat: parseFloat(document.getElementById('lat').value) || 47.2612732,
+        lon: parseFloat(document.getElementById('lon').value) || 11.4496998,
+        tilt: parseFloat(document.getElementById('tilt').value) || 16,
+        azimuth: parseFloat(document.getElementById('azimuth').value) || -45,
+        kwp: parseFloat(document.getElementById('kwp').value) || 0.91,
+        pr: parseFloat(document.getElementById('pr').value) || 0.80,
+        consumption: parseFloat(document.getElementById('consumption').value) || 1.5,
+        batBrutto: parseFloat(document.getElementById('batBrutto').value) || 6.0
+      };
+    }
+
+    async function loadForecast() {
+      const p = getParams();
+      const status = document.getElementById('status');
+      status.classList.remove('error');
+      status.textContent = 'Lade Wetter- und Strahlungsdaten von Open-Meteo...';
+
+      document.getElementById('kpiBattery').textContent = (p.batBrutto * 0.5).toFixed(2).replace('.', ',') + ' kWh';
+
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&hourly=global_tilted_irradiance&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+
+        const times = data.hourly.time;
+        const gti = data.hourly.global_tilted_irradiance;
+
+        const powerW = gti.map(rad => Math.round((rad / 1000) * p.kwp * 1000 * p.pr));
+        const dailyMap = {};
+
+        times.forEach((t, i) => {
+          const day = t.slice(0, 10);
+          if (!dailyMap[day]) dailyMap[day] = 0;
+          dailyMap[day] += powerW[i] / 1000;
+        });
+
+        const days = Object.keys(dailyMap).sort();
+        const todayKwh = dailyMap[days[0]] || 0;
+        const tomorrowKwh = dailyMap[days[1]] || 0;
+        const balance = todayKwh - p.consumption;
+
+        document.getElementById('kpiToday').textContent = todayKwh.toFixed(2).replace('.', ',') + ' kWh';
+        document.getElementById('kpiTomorrow').textContent = tomorrowKwh.toFixed(2).replace('.', ',') + ' kWh';
+        document.getElementById('kpiBalance').textContent = (balance >= 0 ? '+' : '') + balance.toFixed(2).replace('.', ',') + ' kWh';
+        document.getElementById('kpiBalance').style.color = balance >= 0 ? 'var(--green)' : 'var(--accent)';
+
+        const tbody = document.getElementById('dailyTable');
+        tbody.innerHTML = '';
+        days.forEach(d => {
+          const yieldKwh = dailyMap[d];
+          const bal = yieldKwh - p.consumption;
+          const badge = bal >= 0
+            ? '<span class="badge ok">Überschuss</span>'
+            : (bal >= -1.0 ? '<span class="badge warn">Speicher nötig</span>' : '<span class="badge low">Defizit</span>');
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${d}</td>
+            <td>${yieldKwh.toFixed(2).replace('.', ',')}</td>
+            <td>${p.consumption.toFixed(2).replace('.', ',')}</td>
+            <td>${bal >= 0 ? '+' : ''}${bal.toFixed(2).replace('.', ',')}</td>
+            <td>${badge}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+        const labels72 = times.slice(0, 72).map(t => t.slice(5, 10) + ' ' + t.slice(11, 16));
+        const values72 = powerW.slice(0, 72);
+
+        if (chart) chart.destroy();
+        const ctx = document.getElementById('solarChart').getContext('2d');
+        chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: labels72,
+            datasets: [{
+              label: 'PV-Leistung (W)',
+              data: values72,
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.15)',
+              fill: true,
+              tension: 0.3,
+              pointRadius: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { ticks: { color: '#94a3b8', maxTicksLimit: 12 }, grid: { color: '#334155' } },
+              y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' }, beginAtZero: true }
+            },
+            plugins: { legend: { labels: { color: '#f1f5f9' } } }
+          }
+        });
+
+        status.textContent = 'Aktualisiert: ' + new Date().toLocaleTimeString('de-DE');
+      } catch (err) {
+        status.classList.add('error');
+        status.textContent = 'Fehler beim Laden der Daten: ' + err.message;
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', loadForecast);
+    loadForecast();
+  </script>
+</body>
+</html>
