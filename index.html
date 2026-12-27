@@ -25,7 +25,7 @@
       line-height: 1.5;
       padding: 20px;
     }
-    .container { max-width: 1120px; margin: 0 auto; }
+    .container { max-width: 1140px; margin: 0 auto; }
     header {
       display: flex;
       flex-wrap: wrap;
@@ -38,6 +38,7 @@
     }
     h1 { font-size: 1.5rem; }
     .subtitle { color: var(--muted); font-size: 0.9rem; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     button {
       background: var(--accent);
       color: #0f172a;
@@ -48,6 +49,12 @@
       cursor: pointer;
     }
     button:hover { opacity: 0.9; }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.secondary:hover { background: rgba(148, 163, 184, 0.12); }
     .frost-banner {
       display: none;
       align-items: center;
@@ -72,7 +79,7 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 14px;
       margin-bottom: 20px;
     }
@@ -83,15 +90,24 @@
       padding: 16px;
     }
     .kpi-label { color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
-    .kpi-value { font-size: 1.45rem; font-weight: 700; }
+    .kpi-value { font-size: 1.4rem; font-weight: 700; }
     .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
-    .chart-box { height: 320px; position: relative; margin-bottom: 8px; }
+    .chart-box { height: 340px; position: relative; margin-bottom: 8px; }
     .settings-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 12px;
       margin-top: 12px;
     }
+    .geo-search-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      margin-bottom: 4px;
+      align-items: center;
+    }
+    .geo-search-row input { flex: 1; min-width: 220px; }
     label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
     input {
       width: 100%;
@@ -101,6 +117,50 @@
       background: #0f172a;
       color: var(--text);
       font-size: 0.95rem;
+    }
+    /* Wahlschieber (Segmented Switch) */
+    .segmented {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      user-select: none;
+    }
+    .segmented input[type="radio"] {
+      display: none;
+    }
+    .segmented label {
+      margin: 0;
+      padding: 7px 10px;
+      text-align: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      z-index: 1;
+      transition: color 0.2s ease;
+    }
+    .segmented .thumb {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      height: calc(100% - 6px);
+      background: var(--accent);
+      border-radius: 6px;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 0;
+    }
+    .segmented[data-selected="lifepo4"] .thumb {
+      transform: translateX(100%);
+    }
+    .segmented input[type="radio"]:checked + label {
+      color: #0f172a;
     }
     .status { font-size: 0.85rem; color: var(--muted); margin-top: 10px; }
     .error { color: var(--red); }
@@ -126,6 +186,27 @@
     .ok { background: rgba(16, 185, 129, 0.2); color: var(--green); }
     .warn { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
     .low { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+    .info { background: rgba(56, 189, 248, 0.18); color: var(--blue); }
+    .trend-up { color: var(--green); }
+    .trend-down { color: var(--red); }
+    .trend-flat { color: var(--muted); }
+    .weather-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .weather-chip {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
   </style>
 </head>
 <body>
@@ -135,7 +216,9 @@
         <h1>☀️ PV-Prognose Gartenhaus-Inselanlage</h1>
         <div class="subtitle" id="subtitleText">Standort: 47.2613° N, 11.4497° O | 16° Neigung | Südost (-45° Azimut) | Open-Meteo</div>
       </div>
-      <button id="refreshBtn">Daten aktualisieren</button>
+      <div class="header-actions">
+        <button id="refreshBtn">Daten aktualisieren</button>
+      </div>
     </header>
 
     <div id="frostBanner" class="frost-banner" role="alert" aria-live="polite">
@@ -179,16 +262,30 @@
       </div>
       <div class="card">
         <div class="kpi-label">Sonnenauf- / untergang</div>
-        <div class="kpi-value" id="kpiSun" style="font-size: 1.25rem;">—</div>
+        <div class="kpi-value" id="kpiSun" style="font-size: 1.2rem;">—</div>
         <div class="kpi-sub" id="kpiSunSub">Tageslänge: —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Luftdruck (Live & Trend)</div>
+        <div class="kpi-value" id="kpiPressure">—</div>
+        <div class="kpi-sub" id="kpiPressureSub">auf Meereshöhe (hPa)</div>
       </div>
     </div>
 
     <div class="card" style="margin-bottom: 20px;">
-      <h2 style="font-size: 1.1rem; margin-bottom: 10px;">Stündliche Solar-Prognose (nächste 72 Stunden)</h2>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+        <h2 style="font-size: 1.1rem;">Wetter & Wolken (nächste 24 Stunden)</h2>
+        <span id="weatherNowBadge" class="badge info">—</span>
+      </div>
+      <div id="weatherStrip" class="weather-strip"></div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <h2 style="font-size: 1.1rem; margin-bottom: 10px;">Stündliche Solar- & Speicher-Prognose (nächste 72 Stunden)</h2>
       <div class="chart-box">
         <canvas id="solarChart"></canvas>
       </div>
+      <div class="kpi-sub" id="chartHint">Linke Achse: PV-Leistung (W) · Rechte Achse: Simulierter SoC (%) inkl. DoD-Reservegrenze</div>
     </div>
 
     <div class="card" style="margin-bottom: 20px;">
@@ -197,6 +294,7 @@
         <thead>
           <tr>
             <th>Datum</th>
+            <th>Wetter</th>
             <th>Ertrag (kWh)</th>
             <th>Verbrauch (kWh)</th>
             <th>Bilanz (kWh)</th>
@@ -208,7 +306,16 @@
     </div>
 
     <div class="card">
-      <h2 style="font-size: 1.1rem;">Anlagen-Parameter</h2>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+        <h2 style="font-size: 1.1rem;">Anlagen-Parameter</h2>
+        <button id="resetBtn" class="secondary" type="button">Standardwerte</button>
+      </div>
+
+      <div class="geo-search-row">
+        <input id="geoSearchInput" type="text" placeholder="Ort suchen (z. B. Innsbruck, München, Bozen)..." />
+        <button id="geoSearchBtn" class="secondary" type="button">Ort übernehmen</button>
+      </div>
+
       <div class="settings-grid">
         <div>
           <label for="lat">Breitengrad (Lat)</label>
@@ -235,8 +342,22 @@
           <input id="pr" type="number" step="0.01" min="0.1" max="1.0" value="0.80" />
         </div>
         <div>
+          <label for="snowLoss">Schnee-/Winterabschlag (%)</label>
+          <input id="snowLoss" type="number" step="5" min="0" max="100" value="0" />
+        </div>
+        <div>
           <label for="consumption">Tagesverbrauch (kWh)</label>
           <input id="consumption" type="number" step="0.1" min="0" value="1.5" />
+        </div>
+        <div>
+          <label>Speicherchemie (DoD)</label>
+          <div class="segmented" id="batteryChemSwitch" data-selected="lead" role="radiogroup" aria-label="Speicherchemie">
+            <span class="thumb" aria-hidden="true"></span>
+            <input type="radio" name="batteryChem" id="chemLead" value="lead" checked />
+            <label for="chemLead">Blei/Gel</label>
+            <input type="radio" name="batteryChem" id="chemLifepo4" value="lifepo4" />
+            <label for="chemLifepo4">LiFePO₄</label>
+          </div>
         </div>
         <div>
           <label for="batBrutto">Speicher brutto (kWh)</label>
@@ -257,31 +378,132 @@
     let lastGeoKey = '';
     let debounceTimer = null;
 
+    const STORAGE_KEY = 'pv_gartenhaus_params_v2';
+
+    const DEFAULTS = {
+      lat: 47.2612732,
+      lon: 11.4496998,
+      tilt: 16,
+      azimuth: -45,
+      kwp: 0.91,
+      pr: 0.80,
+      snowLoss: 0,
+      consumption: 1.5,
+      chem: 'lead',
+      batBrutto: 6.0,
+      soc: 50
+    };
+
+    const BATTERY_PROFILES = {
+      lead: { label: 'Blei/Gel', dod: 0.50, dodPct: 50, minSocPct: 50 },
+      lifepo4: { label: 'LiFePO₄', dod: 0.80, dodPct: 80, minSocPct: 20 }
+    };
+
+    function wmoToInfo(code) {
+      if (code === 0) return { icon: '☀️', label: 'Klar' };
+      if (code === 1 || code === 2) return { icon: '🌤️', label: 'Leicht bewölkt' };
+      if (code === 3) return { icon: '☁️', label: 'Bedeckt' };
+      if (code === 45 || code === 48) return { icon: '🌫️', label: 'Nebel' };
+      if (code >= 51 && code <= 57) return { icon: '🌦️', label: 'Nieselregen' };
+      if (code >= 61 && code <= 67) return { icon: '🌧️', label: 'Regen' };
+      if (code >= 71 && code <= 77) return { icon: '🌨️', label: 'Schnee' };
+      if (code >= 80 && code <= 82) return { icon: '🌦️', label: 'Schauer' };
+      if (code === 85 || code === 86) return { icon: '❄️', label: 'Schneeschauer' };
+      if (code >= 95) return { icon: '⛈️', label: 'Gewitter' };
+      return { icon: '⛅', label: 'Wechselhaft' };
+    }
+
     function parseNum(id, fallback, min = -Infinity, max = Infinity) {
       const raw = parseFloat(document.getElementById(id).value);
       if (Number.isNaN(raw)) return fallback;
       return Math.min(max, Math.max(min, raw));
     }
 
+    function getBatteryChem() {
+      const selected = document.querySelector('input[name="batteryChem"]:checked')?.value;
+      return BATTERY_PROFILES[selected] ? selected : 'lead';
+    }
+
+    function syncChemSwitch() {
+      const chem = getBatteryChem();
+      document.getElementById('batteryChemSwitch').dataset.selected = chem;
+    }
+
     function getParams() {
+      const chem = getBatteryChem();
       return {
-        lat: parseNum('lat', 47.2612732, -90, 90),
-        lon: parseNum('lon', 11.4496998, -180, 180),
-        tilt: parseNum('tilt', 16, 0, 90),
-        azimuth: parseNum('azimuth', -45, -180, 180),
-        kwp: parseNum('kwp', 0.91, 0, 100),
-        pr: parseNum('pr', 0.80, 0.1, 1.0),
-        consumption: parseNum('consumption', 1.5, 0, 200),
-        batBrutto: parseNum('batBrutto', 6.0, 0.1, 500),
-        soc: parseNum('soc', 50, 0, 100)
+        lat: parseNum('lat', DEFAULTS.lat, -90, 90),
+        lon: parseNum('lon', DEFAULTS.lon, -180, 180),
+        tilt: parseNum('tilt', DEFAULTS.tilt, 0, 90),
+        azimuth: parseNum('azimuth', DEFAULTS.azimuth, -180, 180),
+        kwp: parseNum('kwp', DEFAULTS.kwp, 0, 100),
+        pr: parseNum('pr', DEFAULTS.pr, 0.1, 1.0),
+        snowLoss: parseNum('snowLoss', DEFAULTS.snowLoss, 0, 100),
+        consumption: parseNum('consumption', DEFAULTS.consumption, 0, 200),
+        chem,
+        batBrutto: parseNum('batBrutto', DEFAULTS.batBrutto, 0.1, 500),
+        soc: parseNum('soc', DEFAULTS.soc, 0, 100)
       };
+    }
+
+    function applyParamsToUI(p) {
+      document.getElementById('lat').value = p.lat;
+      document.getElementById('lon').value = p.lon;
+      document.getElementById('tilt').value = p.tilt;
+      document.getElementById('azimuth').value = p.azimuth;
+      document.getElementById('kwp').value = p.kwp;
+      document.getElementById('pr').value = p.pr;
+      document.getElementById('snowLoss').value = p.snowLoss;
+      document.getElementById('consumption').value = p.consumption;
+      document.getElementById('batBrutto').value = p.batBrutto;
+      document.getElementById('soc').value = p.soc;
+      const radio = document.querySelector(`input[name="batteryChem"][value="${p.chem}"]`);
+      if (radio) radio.checked = true;
+      syncChemSwitch();
+    }
+
+    function saveParams(p) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
+      } catch (_) {}
+    }
+
+    function loadSavedParams() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          applyParamsToUI({ ...DEFAULTS, ...parsed });
+        }
+      } catch (_) {}
     }
 
     function fmtDe(val, decimals = 2) {
       return val.toFixed(decimals).replace('.', ',');
     }
 
-    function updateFrostWarning(currentTemp, hourlyTemps, times) {
+    function describePressure(hpa) {
+      if (hpa >= 1020) return 'Hochdruck';
+      if (hpa <= 1008) return 'Tiefdruck';
+      return 'Normaldruck';
+    }
+
+    function getPressureTrend(hourlyPressure, currentPressure) {
+      if (!Array.isArray(hourlyPressure) || typeof currentPressure !== 'number') {
+        return { arrow: '→', className: 'trend-flat', text: 'stabil' };
+      }
+      const future = hourlyPressure[6];
+      if (typeof future !== 'number') {
+        return { arrow: '→', className: 'trend-flat', text: 'stabil' };
+      }
+      const diff = future - currentPressure;
+      if (diff >= 2.0) return { arrow: '↑', className: 'trend-up', text: `steigend (+${fmtDe(diff, 1)} hPa / 6h)` };
+      if (diff <= -2.0) return { arrow: '↓', className: 'trend-down', text: `fallend (${fmtDe(diff, 1)} hPa / 6h)` };
+      return { arrow: '→', className: 'trend-flat', text: `stabil (${diff >= 0 ? '+' : ''}${fmtDe(diff, 1)} hPa / 6h)` };
+    }
+
+    function updateFrostWarning(currentTemp, hourlyTemps, times, chem) {
       const banner = document.getElementById('frostBanner');
       const icon = document.getElementById('frostIcon');
       const title = document.getElementById('frostTitle');
@@ -296,10 +518,15 @@
 
       if (typeof currentTemp === 'number' && currentTemp <= 0) {
         banner.classList.add('alert');
-        icon.textContent = '🥶';
-        title.textContent = 'Akute Frostwarnung';
+        icon.textContent = chem === 'lifepo4' ? '⛔' : '🥶';
+        title.textContent = chem === 'lifepo4'
+          ? 'Akute Frostwarnung — LiFePO₄-Ladeschutz prüfen!'
+          : 'Akute Frostwarnung';
         const extra = min24 !== null ? ` · Tiefstwert (24h): ${fmtDe(min24, 1)} °C (${minTime})` : '';
-        text.textContent = `Aktuell ${fmtDe(currentTemp, 1)} °C${extra}. Ladestrom/Temperatur des Speichers (v. a. LiFePO₄) und Leitungen im Gartenhaus prüfen.`;
+        const batteryHint = chem === 'lifepo4'
+          ? 'LiFePO₄-Zellen unter 0 °C NICHT ohne Heizung/BMS-Tieftemperaturschutz laden (Entladen meist bis ca. −20 °C möglich).'
+          : 'Blei/Gel-Kapazität sinkt bei Kälte spürbar; Laderegler-Temperaturkompensation & Leitungen prüfen.';
+        text.textContent = `Aktuell ${fmtDe(currentTemp, 1)} °C${extra}. ${batteryHint}`;
         return;
       }
 
@@ -307,8 +534,24 @@
         banner.classList.add('watch');
         icon.textContent = '❄️';
         title.textContent = 'Frostgefahr in den nächsten 24 Stunden';
-        text.textContent = `Erwarteter Tiefstwert: ${fmtDe(min24, 1)} °C um ${minTime}. Aktuell liegt die Temperatur noch über 0 °C.`;
+        const batteryHint = chem === 'lifepo4'
+          ? 'Bei LiFePO₄ rechtzeitig Ladestrom/BMS-Schutz unter 0 °C beachten.'
+          : 'Aktuell liegt die Temperatur noch über 0 °C.';
+        text.textContent = `Erwarteter Tiefstwert: ${fmtDe(min24, 1)} °C um ${minTime}. ${batteryHint}`;
       }
+    }
+
+    function simulateSocSeries(times, powerW, p) {
+      const hourlyLoadKwh = p.consumption / 24;
+      let storedKwh = (p.soc / 100) * p.batBrutto;
+      const socSeries = [];
+
+      for (let i = 0; i < times.length; i++) {
+        const pvKwh = (powerW[i] || 0) / 1000;
+        storedKwh = Math.min(p.batBrutto, Math.max(0, storedKwh + pvKwh - hourlyLoadKwh));
+        socSeries.push(Math.round((storedKwh / p.batBrutto) * 1000) / 10);
+      }
+      return socSeries;
     }
 
     function estimateFullCharge(times, powerW, p) {
@@ -355,14 +598,40 @@
       };
     }
 
+    function renderWeatherStrip(times, weatherCodes, cloudCovers) {
+      const nowCode = weatherCodes?.[0];
+      const nowInfo = wmoToInfo(nowCode);
+      const nowBadge = document.getElementById('weatherNowBadge');
+      const cloudNow = typeof cloudCovers?.[0] === 'number' ? ` · ${Math.round(cloudCovers[0])} % Bewölkung` : '';
+      nowBadge.textContent = `${nowInfo.icon} Aktuell: ${nowInfo.label}${cloudNow}`;
+
+      const strip = document.getElementById('weatherStrip');
+      strip.innerHTML = '';
+      for (let i = 0; i < Math.min(24, times.length); i += 3) {
+        const info = wmoToInfo(weatherCodes?.[i]);
+        const timeStr = times[i].slice(11, 16);
+        const cloud = typeof cloudCovers?.[i] === 'number' ? `${Math.round(cloudCovers[i])}%` : '—';
+        const chip = document.createElement('span');
+        chip.className = 'weather-chip';
+        chip.innerHTML = `<strong>${timeStr}</strong> ${info.icon} ${info.label} <span style="color:var(--muted);">(${cloud})</span>`;
+        strip.appendChild(chip);
+      }
+    }
+
     function renderFromCache(p) {
       if (!cachedForecast) return;
-      const { times, gti, hourlyTemps, currentTemp, sunrise, sunset } = cachedForecast;
+      const {
+        times, gti, hourlyTemps, hourlyPressure, hourlyWeather, hourlyCloud,
+        dailyWeather, currentTemp, currentPressure, sunrise, sunset
+      } = cachedForecast;
 
+      const snowFactor = 1 - (p.snowLoss / 100);
+      const snowNote = p.snowLoss > 0 ? ` | Schnee-Abschlag ${p.snowLoss} %` : '';
       document.getElementById('subtitleText').textContent =
-        `Standort: ${p.lat.toFixed(4)}° N, ${p.lon.toFixed(4)}° O | ${p.tilt}° Neigung | ${p.azimuth}° Azimut | Open-Meteo`;
+        `Standort: ${p.lat.toFixed(4)}° N, ${p.lon.toFixed(4)}° O | ${p.tilt}° Neigung | ${p.azimuth}° Azimut${snowNote} | Open-Meteo`;
 
-      updateFrostWarning(currentTemp, hourlyTemps, times);
+      updateFrostWarning(currentTemp, hourlyTemps, times, p.chem);
+      renderWeatherStrip(times, hourlyWeather, hourlyCloud);
 
       const tempEl = document.getElementById('kpiTemp');
       if (typeof currentTemp === 'number') {
@@ -400,12 +669,26 @@
         }
       }
 
-      const currentKwh = (p.soc / 100) * p.batBrutto;
-      const usableKwh = p.batBrutto * 0.5;
-      document.getElementById('kpiBattery').textContent = `${fmtDe(currentKwh)} kWh (${fmtDe(p.soc, 0)} %)`;
-      document.getElementById('kpiBatterySub').textContent = `von ${fmtDe(p.batBrutto)} kWh brutto (50 % DoD: ${fmtDe(usableKwh)} kWh)`;
+      const pressureEl = document.getElementById('kpiPressure');
+      const pressureSubEl = document.getElementById('kpiPressureSub');
+      if (typeof currentPressure === 'number') {
+        const trend = getPressureTrend(hourlyPressure, currentPressure);
+        pressureEl.innerHTML = `${fmtDe(currentPressure, 1)} hPa <span class="${trend.className}" style="font-size:1.15rem;">${trend.arrow}</span>`;
+        pressureSubEl.textContent = `${describePressure(currentPressure)} · ${trend.text}`;
+      } else {
+        pressureEl.textContent = '—';
+        pressureSubEl.textContent = 'auf Meereshöhe (hPa)';
+      }
 
-      const powerW = gti.map(rad => Math.round(((rad || 0) / 1000) * p.kwp * 1000 * p.pr));
+      const profile = BATTERY_PROFILES[p.chem] || BATTERY_PROFILES.lead;
+      const currentKwh = (p.soc / 100) * p.batBrutto;
+      const usableKwh = p.batBrutto * profile.dod;
+      document.getElementById('kpiBattery').textContent = `${fmtDe(currentKwh)} kWh (${fmtDe(p.soc, 0)} %)`;
+      document.getElementById('kpiBatterySub').textContent =
+        `${profile.label} · nutzbar (${profile.dodPct} % DoD): ${fmtDe(usableKwh)} kWh von ${fmtDe(p.batBrutto)} kWh`;
+
+      const powerW = gti.map(rad => Math.round(((rad || 0) / 1000) * p.kwp * 1000 * p.pr * snowFactor));
+      const socSeries = simulateSocSeries(times, powerW, p);
       const dailyMap = {};
 
       times.forEach((t, i) => {
@@ -419,10 +702,11 @@
       const tomorrowKwh = dailyMap[days[1]] || 0;
       const balance = todayKwh - p.consumption;
 
+      const lossSub = p.snowLoss > 0 ? ` · −${p.snowLoss} % Schnee` : '';
       document.getElementById('kpiToday').textContent = `${fmtDe(todayKwh)} kWh`;
-      document.getElementById('kpiTodaySub').textContent = `bei ${fmtDe(p.kwp)} kWp · PR ${fmtDe(p.pr)}`;
+      document.getElementById('kpiTodaySub').textContent = `bei ${fmtDe(p.kwp)} kWp · PR ${fmtDe(p.pr)}${lossSub}`;
       document.getElementById('kpiTomorrow').textContent = `${fmtDe(tomorrowKwh)} kWh`;
-      document.getElementById('kpiTomorrowSub').textContent = `bei ${fmtDe(p.kwp)} kWp · PR ${fmtDe(p.pr)}`;
+      document.getElementById('kpiTomorrowSub').textContent = `bei ${fmtDe(p.kwp)} kWp · PR ${fmtDe(p.pr)}${lossSub}`;
 
       const balanceEl = document.getElementById('kpiBalance');
       balanceEl.textContent = `${balance >= 0 ? '+' : ''}${fmtDe(balance)} kWh`;
@@ -437,15 +721,17 @@
 
       const tbody = document.getElementById('dailyTable');
       tbody.innerHTML = '';
-      days.forEach(d => {
+      days.forEach((d, idx) => {
         const yieldKwh = dailyMap[d];
         const bal = yieldKwh - p.consumption;
+        const wInfo = wmoToInfo(dailyWeather?.[idx]);
         const badge = bal >= 0
           ? '<span class="badge ok">Überschuss</span>'
           : (bal >= -1.0 ? '<span class="badge warn">Speicher nötig</span>' : '<span class="badge low">Defizit</span>');
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td>${d}</td>
+          <td>${wInfo.icon} ${wInfo.label}</td>
           <td>${fmtDe(yieldKwh)}</td>
           <td>${fmtDe(p.consumption)}</td>
           <td>${bal >= 0 ? '+' : ''}${fmtDe(bal)}</td>
@@ -456,6 +742,11 @@
 
       const labels72 = times.slice(0, 72).map(t => t.slice(5, 10) + ' ' + t.slice(11, 16));
       const values72 = powerW.slice(0, 72);
+      const soc72 = socSeries.slice(0, 72);
+      const reserveLine72 = new Array(labels72.length).fill(profile.minSocPct);
+
+      document.getElementById('chartHint').textContent =
+        `Linke Achse: PV-Leistung (W) · Rechte Achse: Simulierter SoC (%) · Reservegrenze (${profile.label}): ${profile.minSocPct} %`;
 
       if (chart) chart.destroy();
       const ctx = document.getElementById('solarChart').getContext('2d');
@@ -463,22 +754,61 @@
         type: 'line',
         data: {
           labels: labels72,
-          datasets: [{
-            label: 'PV-Leistung (W)',
-            data: values72,
-            borderColor: '#f59e0b',
-            backgroundColor: 'rgba(245, 158, 11, 0.15)',
-            fill: true,
-            tension: 0.3,
-            pointRadius: 0
-          }]
+          datasets: [
+            {
+              label: 'PV-Leistung (W)',
+              data: values72,
+              yAxisID: 'y',
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.15)',
+              fill: true,
+              tension: 0.3,
+              pointRadius: 0
+            },
+            {
+              label: 'SoC geschätzt (%)',
+              data: soc72,
+              yAxisID: 'y1',
+              borderColor: '#10b981',
+              backgroundColor: 'transparent',
+              fill: false,
+              tension: 0.25,
+              pointRadius: 0,
+              borderWidth: 2
+            },
+            {
+              label: `Reserve (${profile.minSocPct} %)`,
+              data: reserveLine72,
+              yAxisID: 'y1',
+              borderColor: '#ef4444',
+              borderDash: [5, 5],
+              fill: false,
+              pointRadius: 0,
+              borderWidth: 1.5
+            }
+          ]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
           scales: {
             x: { ticks: { color: '#94a3b8', maxTicksLimit: 12 }, grid: { color: '#334155' } },
-            y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' }, beginAtZero: true }
+            y: {
+              position: 'left',
+              ticks: { color: '#f59e0b' },
+              grid: { color: '#334155' },
+              beginAtZero: true,
+              title: { display: true, text: 'Watt', color: '#f59e0b' }
+            },
+            y1: {
+              position: 'right',
+              min: 0,
+              max: 100,
+              ticks: { color: '#10b981', callback: v => v + '%' },
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: 'SoC %', color: '#10b981' }
+            }
           },
           plugins: { legend: { labels: { color: '#f1f5f9' } } }
         }
@@ -487,6 +817,7 @@
 
     async function loadForecast(forceFetch = true) {
       const p = getParams();
+      saveParams(p);
       const geoKey = `${p.lat}|${p.lon}|${p.tilt}|${p.azimuth}`;
 
       if (!forceFetch && cachedForecast && geoKey === lastGeoKey) {
@@ -498,7 +829,7 @@
       status.classList.remove('error');
       status.textContent = 'Lade Wetter- und Strahlungsdaten von Open-Meteo...';
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m&hourly=global_tilted_irradiance,temperature_2m&daily=sunrise,sunset&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
 
       try {
         const res = await fetch(url);
@@ -509,22 +840,55 @@
           times: data.hourly.time,
           gti: data.hourly.global_tilted_irradiance,
           hourlyTemps: data.hourly.temperature_2m,
+          hourlyPressure: data.hourly.pressure_msl,
+          hourlyWeather: data.hourly.weather_code,
+          hourlyCloud: data.hourly.cloud_cover,
+          dailyWeather: data.daily?.weather_code,
           currentTemp: data.current?.temperature_2m,
+          currentPressure: data.current?.pressure_msl,
           sunrise: data.daily?.sunrise?.[0],
           sunset: data.daily?.sunset?.[0]
         };
         lastGeoKey = geoKey;
 
         renderFromCache(p);
-        status.textContent = 'Aktualisiert: ' + new Date().toLocaleTimeString('de-DE');
+        status.textContent = 'Aktualisiert: ' + new Date().toLocaleTimeString('de-DE') + ' (Parameter lokal gespeichert)';
       } catch (err) {
         status.classList.add('error');
         status.textContent = 'Fehler beim Laden der Daten: ' + err.message;
       }
     }
 
+    async function searchLocation() {
+      const q = document.getElementById('geoSearchInput').value.trim();
+      const status = document.getElementById('status');
+      if (!q) return;
+
+      status.classList.remove('error');
+      status.textContent = `Suche Ort „${q}“...`;
+
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=de&format=json`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data.results || !data.results.length) {
+          status.classList.add('error');
+          status.textContent = `Ort „${q}“ nicht gefunden.`;
+          return;
+        }
+        const hit = data.results[0];
+        document.getElementById('lat').value = hit.latitude.toFixed(6);
+        document.getElementById('lon').value = hit.longitude.toFixed(6);
+        status.textContent = `Standort übernommen: ${hit.name}${hit.country ? ', ' + hit.country : ''}`;
+        loadForecast(true);
+      } catch (err) {
+        status.classList.add('error');
+        status.textContent = 'Fehler bei der Ortssuche: ' + err.message;
+      }
+    }
+
     const geoInputs = ['lat', 'lon', 'tilt', 'azimuth'];
-    const localInputs = ['kwp', 'pr', 'consumption', 'batBrutto', 'soc'];
+    const localInputs = ['kwp', 'pr', 'snowLoss', 'consumption', 'batBrutto', 'soc'];
 
     geoInputs.forEach(id => {
       document.getElementById(id).addEventListener('change', () => {
@@ -540,7 +904,26 @@
       });
     });
 
+    document.querySelectorAll('input[name="batteryChem"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        syncChemSwitch();
+        loadForecast(false);
+      });
+    });
+
     document.getElementById('refreshBtn').addEventListener('click', () => loadForecast(true));
+    document.getElementById('geoSearchBtn').addEventListener('click', searchLocation);
+    document.getElementById('geoSearchInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') searchLocation();
+    });
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      applyParamsToUI(DEFAULTS);
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      loadForecast(true);
+    });
+
+    loadSavedParams();
+    syncChemSwitch();
     loadForecast(true);
   </script>
 </body>
