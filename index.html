@@ -3,17 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PV-Prognose Gartenhaus-Inselanlage</title>
+  <title>PV-Prognose Gartenhaus-Inselanlage + Victron VRM</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
       --bg: #0f172a;
       --card: #1e293b;
+      --card-elevated: #0b1220;
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #f59e0b;
       --green: #10b981;
       --blue: #38bdf8;
+      --purple: #a78bfa;
       --red: #ef4444;
       --border: #334155;
     }
@@ -47,14 +49,35 @@
       border-radius: 8px;
       font-weight: 600;
       cursor: pointer;
+      font-size: 0.9rem;
+      transition: opacity 0.15s ease, background 0.15s ease;
     }
     button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.secondary {
       background: transparent;
       color: var(--text);
       border: 1px solid var(--border);
     }
     button.secondary:hover { background: rgba(148, 163, 184, 0.12); }
+    button.victron {
+      background: #2563eb;
+      color: #f8fafc;
+    }
+    button.victron:hover { background: #1d4ed8; }
+    button.danger {
+      background: transparent;
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.15); }
+    button.sm {
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      border-radius: 6px;
+    }
+
+    /* Frost-Banner */
     .frost-banner {
       display: none;
       align-items: center;
@@ -77,6 +100,8 @@
       border-color: rgba(56, 189, 248, 0.5);
       color: #bae6fd;
     }
+
+    /* Layout & Karten */
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -89,6 +114,131 @@
       border-radius: 12px;
       padding: 16px;
     }
+    .card.victron-panel {
+      margin-bottom: 18px;
+      border-color: rgba(56, 189, 248, 0.35);
+      background: linear-gradient(180deg, rgba(30, 58, 138, 0.18), rgba(30, 41, 59, 0.98));
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .panel-title h2 { font-size: 1.05rem; }
+    .panel-body {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .panel-body.collapsed { display: none; }
+
+    .vrm-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .input-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .input-group input { flex: 1; }
+    .vrm-options {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin-top: 12px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin: 0;
+      cursor: pointer;
+      color: var(--text);
+      font-size: 0.84rem;
+    }
+    .checkbox-label input[type="checkbox"] {
+      width: auto;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .vrm-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      align-items: center;
+    }
+    .hint-box {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    .hint-box strong { color: var(--text); }
+    .hint-box.error-box {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(239, 68, 68, 0.1);
+      color: #fecaca;
+    }
+    .advanced-toggle {
+      background: none;
+      border: none;
+      color: var(--blue);
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .advanced-box {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px dashed var(--border);
+    }
+    .advanced-box.open { display: block; }
+
+    /* Victron Live KPI-Bereich */
+    .vrm-live-section {
+      display: none;
+      margin-bottom: 20px;
+    }
+    .vrm-live-section.visible { display: block; }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .section-head h2 { font-size: 1.05rem; }
+    .vrm-kpi-card {
+      border-color: rgba(56, 189, 248, 0.35);
+      background: linear-gradient(160deg, rgba(14, 116, 144, 0.14), rgba(30, 41, 59, 0.96));
+    }
+
     .kpi-label { color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
     .kpi-value { font-size: 1.4rem; font-weight: 700; }
     .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
@@ -118,6 +268,11 @@
       color: var(--text);
       font-size: 0.95rem;
     }
+    input:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+
     /* Wahlschieber (Segmented Switch) */
     .segmented {
       position: relative;
@@ -129,9 +284,7 @@
       padding: 3px;
       user-select: none;
     }
-    .segmented input[type="radio"] {
-      display: none;
-    }
+    .segmented input[type="radio"] { display: none; }
     .segmented label {
       margin: 0;
       padding: 7px 10px;
@@ -156,12 +309,9 @@
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       z-index: 0;
     }
-    .segmented[data-selected="lifepo4"] .thumb {
-      transform: translateX(100%);
-    }
-    .segmented input[type="radio"]:checked + label {
-      color: #0f172a;
-    }
+    .segmented[data-selected="lifepo4"] .thumb { transform: translateX(100%); }
+    .segmented input[type="radio"]:checked + label { color: #0f172a; }
+
     .status { font-size: 0.85rem; color: var(--muted); margin-top: 10px; }
     .error { color: var(--red); }
     table {
@@ -177,8 +327,10 @@
     }
     th { color: var(--muted); font-weight: 600; }
     .badge {
-      display: inline-block;
-      padding: 2px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
       border-radius: 999px;
       font-size: 0.78rem;
       font-weight: 600;
@@ -187,6 +339,7 @@
     .warn { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
     .low { background: rgba(239, 68, 68, 0.2); color: var(--red); }
     .info { background: rgba(56, 189, 248, 0.18); color: var(--blue); }
+    .neutral { background: rgba(148, 163, 184, 0.18); color: var(--muted); }
     .trend-up { color: var(--green); }
     .trend-down { color: var(--red); }
     .trend-flat { color: var(--muted); }
@@ -207,20 +360,121 @@
       align-items: center;
       gap: 6px;
     }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      display: inline-block;
+    }
+    .table-wrap { overflow-x: auto; }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div>
-        <h1>☀️ PV-Prognose Gartenhaus-Inselanlage</h1>
+        <h1>☀️ My small Off-Grid PV System | Gartenhaus</h1>
         <div class="subtitle" id="subtitleText">Standort: 47.2613° N, 11.4497° O | 16° Neigung | Südost (-45° Azimut) | Open-Meteo</div>
       </div>
       <div class="header-actions">
-        <button id="refreshBtn">Daten aktualisieren</button>
+        <button id="refreshBtn" type="button">Daten aktualisieren</button>
       </div>
     </header>
 
+    <!-- Victron VRM Live-Anbindung (sicher per Access Token) -->
+    <section class="card victron-panel" aria-label="Victron VRM Live-Anbindung">
+      <div class="panel-header" id="vrmToggleHeader" role="button" tabindex="0" aria-expanded="true">
+        <div class="panel-title">
+          <h2>🔌 Victron VRM Live-Anbindung</h2>
+          <span id="vrmStatusBadge" class="badge neutral"><span class="dot"></span> Nicht verbunden</span>
+          <span id="vrmSiteBadge" class="badge info" style="display:none;"></span>
+        </div>
+        <button type="button" class="secondary sm" id="vrmCollapseBtn">Einklappen</button>
+      </div>
+
+      <div class="panel-body" id="vrmPanelBody">
+        <div class="vrm-grid">
+          <div>
+            <label for="vrmToken">VRM Access Token (kein Passwort nötig!)</label>
+            <div class="input-group">
+              <input id="vrmToken" type="password" autocomplete="off" placeholder="Zugriffstoken aus dem VRM-Portal einfügen..." />
+              <button type="button" class="secondary sm" id="vrmToggleTokenBtn" title="Token anzeigen/ausblenden">Anzeigen</button>
+            </div>
+          </div>
+          <div>
+            <label for="vrmSiteId">Installations-ID (optional, sonst automatisch)</label>
+            <input id="vrmSiteId" type="text" inputmode="numeric" placeholder="z. B. 123456 (leer = automatisch)" />
+          </div>
+        </div>
+
+        <div class="vrm-options">
+          <label class="checkbox-label">
+            <input type="checkbox" id="vrmRememberToken" />
+            Token lokal im Browser speichern (localStorage)
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="vrmSyncSoc" checked />
+            Live-SoC automatisch in Prognose übernehmen
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="vrmAutoRefresh" />
+            Auto-Refresh (alle 5 Min.)
+          </label>
+          <button type="button" class="advanced-toggle" id="vrmAdvancedBtn">Erweitert (CORS-Proxy)</button>
+        </div>
+
+        <div class="advanced-box" id="vrmAdvancedBox">
+          <label for="vrmProxyUrl">Optionale CORS-Proxy-URL (falls der Browser direkte Anfragen an <code>vrmapi.victronenergy.com</code> blockiert)</label>
+          <input id="vrmProxyUrl" type="url" placeholder="z. B. https://dein-worker.workers.dev/?url=" />
+          <div class="kpi-sub" style="margin-top:6px;">
+            Hinweis: Wird leer gelassen, wenn kein Proxy benötigt wird. Falls eine URL eingetragen ist, wird die kodierte Victron-API-URL angehängt (oder direkt per Pfad weitergeleitet, falls sie auf <code>/</code> endet und kein <code>?</code> enthält).
+          </div>
+        </div>
+
+        <div class="vrm-actions">
+          <button type="button" class="victron" id="vrmConnectBtn">Mit Victron verbinden &amp; laden</button>
+          <button type="button" class="danger" id="vrmDisconnectBtn" style="display:none;">Trennen</button>
+          <span class="kpi-sub" id="vrmLastSync"></span>
+        </div>
+
+        <div class="hint-box" id="vrmHintBox">
+          <strong>Wo finde ich mein Token?</strong> Im Victron VRM-Portal unter <strong>Einstellungen → Integrationen → Zugriffstoken</strong> ein neues Token erstellen und hier einfügen. Das Token lässt sich jederzeit im Portal widerrufen – dein VRM-Passwort bleibt sicher bei dir.
+        </div>
+      </div>
+    </section>
+
+    <!-- Victron Live-Werte (sichtbar sobald verbunden) -->
+    <section class="vrm-live-section" id="vrmLiveSection" aria-label="Victron Live-Werte">
+      <div class="section-head">
+        <h2>⚡ Victron Live-Werte</h2>
+        <span class="badge ok" id="vrmLiveTimestamp">Live</span>
+      </div>
+      <div class="grid" style="margin-bottom: 0;">
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">PV-Leistung (Live)</div>
+          <div class="kpi-value" id="vrmKpiPv">—</div>
+          <div class="kpi-sub" id="vrmKpiPvSub">Victron Solarladeregler</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Batterie (Live)</div>
+          <div class="kpi-value" id="vrmKpiBat">—</div>
+          <div class="kpi-sub" id="vrmKpiBatSub">Spannung / Strom / Leistung</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Verbraucher-Last (Live)</div>
+          <div class="kpi-value" id="vrmKpiLoad">—</div>
+          <div class="kpi-sub" id="vrmKpiLoadSub">DC- / AC-Last</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Victron PV-Prognose</div>
+          <div class="kpi-value" id="vrmKpiForecast">—</div>
+          <div class="kpi-sub" id="vrmKpiForecastSub">Heute / Morgen (VRM)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frostwarnung -->
     <div id="frostBanner" class="frost-banner" role="alert" aria-live="polite">
       <span id="frostIcon" style="font-size: 1.35rem;">❄️</span>
       <div>
@@ -229,6 +483,7 @@
       </div>
     </div>
 
+    <!-- Bestehende Open-Meteo & Speicher KPIs -->
     <div class="grid">
       <div class="card">
         <div class="kpi-label">Ertrag heute (geschätzt)</div>
@@ -290,19 +545,21 @@
 
     <div class="card" style="margin-bottom: 20px;">
       <h2 style="font-size: 1.1rem; margin-bottom: 6px;">Tagesübersicht (7 Tage)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Datum</th>
-            <th>Wetter</th>
-            <th>Ertrag (kWh)</th>
-            <th>Verbrauch (kWh)</th>
-            <th>Bilanz (kWh)</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody id="dailyTable"></tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Datum</th>
+              <th>Wetter</th>
+              <th>Ertrag (kWh)</th>
+              <th>Verbrauch (kWh)</th>
+              <th>Bilanz (kWh)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="dailyTable"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
@@ -378,7 +635,23 @@
     let lastGeoKey = '';
     let debounceTimer = null;
 
+    // Victron VRM State
+    let victronState = {
+      connected: false,
+      siteId: null,
+      siteName: '',
+      live: null,
+      forecastPoints: [], // Array von { tsMs, watts }
+      todayForecastKwh: null,
+      tomorrowForecastKwh: null,
+      todayYieldKwh: null,
+      lastSync: null
+    };
+    let vrmAutoRefreshTimer = null;
+
     const STORAGE_KEY = 'pv_gartenhaus_params_v2';
+    const VRM_STORAGE_KEY = 'pv_gartenhaus_vrm_cfg_v1';
+    const VRM_API_BASE = 'https://vrmapi.victronenergy.com/v2';
 
     const DEFAULTS = {
       lat: 47.2612732,
@@ -399,6 +672,7 @@
       lifepo4: { label: 'LiFePO₄', dod: 0.80, dodPct: 80, minSocPct: 20 }
     };
 
+    // --- Hilfsfunktionen ---
     function wmoToInfo(code) {
       if (code === 0) return { icon: '☀️', label: 'Klar' };
       if (code === 1 || code === 2) return { icon: '🌤️', label: 'Leicht bewölkt' };
@@ -503,6 +777,7 @@
       return { arrow: '→', className: 'trend-flat', text: `stabil (${diff >= 0 ? '+' : ''}${fmtDe(diff, 1)} hPa / 6h)` };
     }
 
+    // --- Frostwarnung ---
     function updateFrostWarning(currentTemp, hourlyTemps, times, chem) {
       const banner = document.getElementById('frostBanner');
       const icon = document.getElementById('frostIcon');
@@ -541,6 +816,7 @@
       }
     }
 
+    // --- Speicher-Simulation ---
     function simulateSocSeries(times, powerW, p) {
       const hourlyLoadKwh = p.consumption / 24;
       let storedKwh = (p.soc / 100) * p.batBrutto;
@@ -598,6 +874,7 @@
       };
     }
 
+    // --- Wetter-Strip ---
     function renderWeatherStrip(times, weatherCodes, cloudCovers) {
       const nowCode = weatherCodes?.[0];
       const nowInfo = wmoToInfo(nowCode);
@@ -618,6 +895,28 @@
       }
     }
 
+    // --- Victron-Prognose auf die 72h-Open-Meteo-Zeitachse mappen ---
+    function alignVictronForecastToTimes(times72) {
+      if (!victronState.connected || !victronState.forecastPoints.length) return null;
+      const points = victronState.forecastPoints;
+      const result = times72.map(isoStr => {
+        const targetMs = new Date(isoStr).getTime();
+        if (Number.isNaN(targetMs)) return null;
+        let best = null;
+        let bestDiff = 45 * 60 * 1000; // max 45 Minuten Toleranz
+        for (const pt of points) {
+          const diff = Math.abs(pt.tsMs - targetMs);
+          if (diff <= bestDiff) {
+            bestDiff = diff;
+            best = pt.watts;
+          }
+        }
+        return best;
+      });
+      return result.some(v => v !== null) ? result : null;
+    }
+
+    // --- Haupt-Rendering ---
     function renderFromCache(p) {
       if (!cachedForecast) return;
       const {
@@ -627,8 +926,9 @@
 
       const snowFactor = 1 - (p.snowLoss / 100);
       const snowNote = p.snowLoss > 0 ? ` | Schnee-Abschlag ${p.snowLoss} %` : '';
+      const vrmNote = victronState.connected ? ' | Victron VRM aktiv' : '';
       document.getElementById('subtitleText').textContent =
-        `Standort: ${p.lat.toFixed(4)}° N, ${p.lon.toFixed(4)}° O | ${p.tilt}° Neigung | ${p.azimuth}° Azimut${snowNote} | Open-Meteo`;
+        `Standort: ${p.lat.toFixed(4)}° N, ${p.lon.toFixed(4)}° O | ${p.tilt}° Neigung | ${p.azimuth}° Azimut${snowNote} | Open-Meteo${vrmNote}`;
 
       updateFrostWarning(currentTemp, hourlyTemps, times, p.chem);
       renderWeatherStrip(times, hourlyWeather, hourlyCloud);
@@ -740,54 +1040,75 @@
         tbody.appendChild(tr);
       });
 
-      const labels72 = times.slice(0, 72).map(t => t.slice(5, 10) + ' ' + t.slice(11, 16));
+      const times72 = times.slice(0, 72);
+      const labels72 = times72.map(t => t.slice(5, 10) + ' ' + t.slice(11, 16));
       const values72 = powerW.slice(0, 72);
       const soc72 = socSeries.slice(0, 72);
       const reserveLine72 = new Array(labels72.length).fill(profile.minSocPct);
+      const vrmForecast72 = alignVictronForecastToTimes(times72);
 
+      const datasets = [
+        {
+          label: 'PV-Leistung Open-Meteo (W)',
+          data: values72,
+          yAxisID: 'y',
+          borderColor: '#f59e0b',
+          backgroundColor: 'rgba(245, 158, 11, 0.15)',
+          fill: true,
+          tension: 0.3,
+          pointRadius: 0
+        }
+      ];
+
+      if (vrmForecast72) {
+        datasets.push({
+          label: 'Victron PV-Prognose (W)',
+          data: vrmForecast72,
+          yAxisID: 'y',
+          borderColor: '#38bdf8',
+          backgroundColor: 'rgba(56, 189, 248, 0.08)',
+          borderDash: [6, 3],
+          fill: false,
+          tension: 0.3,
+          pointRadius: 0,
+          borderWidth: 2,
+          spanGaps: true
+        });
+      }
+
+      datasets.push(
+        {
+          label: 'SoC geschätzt (%)',
+          data: soc72,
+          yAxisID: 'y1',
+          borderColor: '#10b981',
+          backgroundColor: 'transparent',
+          fill: false,
+          tension: 0.25,
+          pointRadius: 0,
+          borderWidth: 2
+        },
+        {
+          label: `Reserve (${profile.minSocPct} %)`,
+          data: reserveLine72,
+          yAxisID: 'y1',
+          borderColor: '#ef4444',
+          borderDash: [5, 5],
+          fill: false,
+          pointRadius: 0,
+          borderWidth: 1.5
+        }
+      );
+
+      const vrmHint = vrmForecast72 ? ' · inkl. Victron-Prognose (blau gestrichelt)' : '';
       document.getElementById('chartHint').textContent =
-        `Linke Achse: PV-Leistung (W) · Rechte Achse: Simulierter SoC (%) · Reservegrenze (${profile.label}): ${profile.minSocPct} %`;
+        `Linke Achse: PV-Leistung (W) · Rechte Achse: Simulierter SoC (%) · Reservegrenze (${profile.label}): ${profile.minSocPct} %${vrmHint}`;
 
       if (chart) chart.destroy();
       const ctx = document.getElementById('solarChart').getContext('2d');
       chart = new Chart(ctx, {
         type: 'line',
-        data: {
-          labels: labels72,
-          datasets: [
-            {
-              label: 'PV-Leistung (W)',
-              data: values72,
-              yAxisID: 'y',
-              borderColor: '#f59e0b',
-              backgroundColor: 'rgba(245, 158, 11, 0.15)',
-              fill: true,
-              tension: 0.3,
-              pointRadius: 0
-            },
-            {
-              label: 'SoC geschätzt (%)',
-              data: soc72,
-              yAxisID: 'y1',
-              borderColor: '#10b981',
-              backgroundColor: 'transparent',
-              fill: false,
-              tension: 0.25,
-              pointRadius: 0,
-              borderWidth: 2
-            },
-            {
-              label: `Reserve (${profile.minSocPct} %)`,
-              data: reserveLine72,
-              yAxisID: 'y1',
-              borderColor: '#ef4444',
-              borderDash: [5, 5],
-              fill: false,
-              pointRadius: 0,
-              borderWidth: 1.5
-            }
-          ]
-        },
+        data: { labels: labels72, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
@@ -815,6 +1136,7 @@
       });
     }
 
+    // --- Open-Meteo ---
     async function loadForecast(forceFetch = true) {
       const p = getParams();
       saveParams(p);
@@ -887,6 +1209,384 @@
       }
     }
 
+    // --- Victron VRM API-Integration ---
+    function setVrmBadge(type, text) {
+      const badge = document.getElementById('vrmStatusBadge');
+      badge.className = `badge ${type}`;
+      badge.innerHTML = `<span class="dot"></span> ${text}`;
+    }
+
+    function setVrmHint(html, isError = false) {
+      const box = document.getElementById('vrmHintBox');
+      box.className = isError ? 'hint-box error-box' : 'hint-box';
+      box.innerHTML = html;
+    }
+
+    function saveVrmConfig() {
+      const remember = document.getElementById('vrmRememberToken').checked;
+      const cfg = {
+        remember,
+        token: remember ? document.getElementById('vrmToken').value.trim() : '',
+        siteId: document.getElementById('vrmSiteId').value.trim(),
+        syncSoc: document.getElementById('vrmSyncSoc').checked,
+        autoRefresh: document.getElementById('vrmAutoRefresh').checked,
+        proxyUrl: document.getElementById('vrmProxyUrl').value.trim()
+      };
+      try {
+        localStorage.setItem(VRM_STORAGE_KEY, JSON.stringify(cfg));
+      } catch (_) {}
+    }
+
+    function loadVrmConfig() {
+      try {
+        const raw = localStorage.getItem(VRM_STORAGE_KEY);
+        if (!raw) return;
+        const cfg = JSON.parse(raw);
+        if (!cfg || typeof cfg !== 'object') return;
+        document.getElementById('vrmRememberToken').checked = !!cfg.remember;
+        if (cfg.remember && cfg.token) {
+          document.getElementById('vrmToken').value = cfg.token;
+        }
+        if (cfg.siteId) document.getElementById('vrmSiteId').value = cfg.siteId;
+        if (typeof cfg.syncSoc === 'boolean') document.getElementById('vrmSyncSoc').checked = cfg.syncSoc;
+        if (typeof cfg.autoRefresh === 'boolean') document.getElementById('vrmAutoRefresh').checked = cfg.autoRefresh;
+        if (cfg.proxyUrl) document.getElementById('vrmProxyUrl').value = cfg.proxyUrl;
+      } catch (_) {}
+    }
+
+    function buildVrmUrl(path) {
+      const target = `${VRM_API_BASE}${path}`;
+      const proxy = document.getElementById('vrmProxyUrl').value.trim();
+      if (!proxy) return target;
+      if (proxy.includes('?')) {
+        return `${proxy}${encodeURIComponent(target)}`;
+      }
+      return proxy.endsWith('/') ? `${proxy}${target}` : `${proxy}/${target}`;
+    }
+
+    async function vrmFetch(path, token) {
+      const url = buildVrmUrl(path);
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Token ${token}`,
+          'Accept': 'application/json'
+        }
+      });
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`Zugriff verweigert (HTTP ${res.status}). Bitte prüfe dein VRM Access Token.`);
+      }
+      if (!res.ok) {
+        throw new Error(`Victron API HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
+    async function resolveVrmSite(token, manualSiteId) {
+      if (manualSiteId) {
+        return { idSite: manualSiteId, name: `Anlage #${manualSiteId}` };
+      }
+
+      // 1) Versuch: /users/me/installations (Standard bei VRM Token)
+      try {
+        const data = await vrmFetch('/users/me/installations', token);
+        const list = Array.isArray(data?.records) ? data.records : (Array.isArray(data) ? data : []);
+        if (list.length > 0 && list[0].idSite) {
+          return { idSite: String(list[0].idSite), name: list[0].name || `Anlage #${list[0].idSite}` };
+        }
+      } catch (err) {
+        if (err.name === 'TypeError') throw err;
+        // Fallback weiter unten probieren
+      }
+
+      // 2) Fallback: /installations
+      const data2 = await vrmFetch('/installations', token);
+      const list2 = Array.isArray(data2?.records) ? data2.records : (Array.isArray(data2) ? data2 : []);
+      if (list2.length > 0 && list2[0].idSite) {
+        return { idSite: String(list2[0].idSite), name: list2[0].name || `Anlage #${list2[0].idSite}` };
+      }
+
+      throw new Error('Keine Anlage im VRM-Account gefunden. Bitte Installations-ID manuell eingeben.');
+    }
+
+    function parseDiagnostics(records) {
+      const live = {
+        pvPowerW: null,
+        socPct: null,
+        batVoltageV: null,
+        batCurrentA: null,
+        batPowerW: null,
+        loadPowerW: null
+      };
+      if (!Array.isArray(records)) return live;
+
+      const byCode = {};
+      records.forEach(r => {
+        if (!r || r.rawValue === undefined || r.rawValue === null) return;
+        const val = Number(r.rawValue);
+        if (Number.isNaN(val)) return;
+        const code = String(r.code || '').toLowerCase();
+        const desc = String(r.description || '').toLowerCase();
+        if (!(code in byCode)) byCode[code] = val;
+
+        if (live.socPct === null && (code === 'bs' || desc.includes('state of charge'))) {
+          live.socPct = Math.min(100, Math.max(0, val));
+        }
+        if (live.batVoltageV === null && (code === 'v' || code === 'bv' || desc === 'battery voltage')) {
+          live.batVoltageV = val;
+        }
+        if (live.batCurrentA === null && (code === 'i' || code === 'bi' || desc === 'battery current')) {
+          live.batCurrentA = val;
+        }
+        if (live.batPowerW === null && (code === 'bp' || desc.includes('battery power'))) {
+          live.batPowerW = val;
+        }
+        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || desc.includes('pv yield') === false && desc.includes('pv power') || desc.includes('solar power'))) {
+          live.pvPowerW = val;
+        }
+        if (live.loadPowerW === null && (code === 'ac' || desc.includes('dc load') || desc.includes('ac consumption') || desc.includes('load power'))) {
+          live.loadPowerW = val;
+        }
+      });
+
+      if (live.batPowerW === null && live.batVoltageV !== null && live.batCurrentA !== null) {
+        live.batPowerW = live.batVoltageV * live.batCurrentA;
+      }
+      return live;
+    }
+
+    function parseVrmForecastStats(statsData) {
+      const records = statsData?.records;
+      const points = [];
+      let todayKwh = null;
+      let tomorrowKwh = null;
+
+      if (!records || typeof records !== 'object') {
+        return { points, todayKwh, tomorrowKwh };
+      }
+
+      // Victron liefert unter records.solar_yield_forecast oder records.forecast Arrays von [timestampMs, value]
+      const series =
+        records.solar_yield_forecast ||
+        records.forecast ||
+        records.Pb ||
+        records.PV ||
+        null;
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const tomorrowDate = new Date();
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const tomorrowStr = tomorrowDate.toISOString().slice(0, 10);
+
+      let sumTodayWh = 0;
+      let sumTomorrowWh = 0;
+      let hasToday = false;
+      let hasTomorrow = false;
+
+      if (Array.isArray(series)) {
+        series.forEach(entry => {
+          if (!Array.isArray(entry) || entry.length < 2) return;
+          const tsMs = Number(entry[0]);
+          const val = Number(entry[1]);
+          if (Number.isNaN(tsMs) || Number.isNaN(val)) return;
+          points.push({ tsMs, watts: Math.max(0, Math.round(val)) });
+
+          const dStr = new Date(tsMs).toISOString().slice(0, 10);
+          if (dStr === todayStr) {
+            sumTodayWh += val;
+            hasToday = true;
+          } else if (dStr === tomorrowStr) {
+            sumTomorrowWh += val;
+            hasTomorrow = true;
+          }
+        });
+      }
+
+      if (hasToday) todayKwh = sumTodayWh / 1000;
+      if (hasTomorrow) tomorrowKwh = sumTomorrowWh / 1000;
+
+      // Falls VRM fertige Summen unter totals liefert
+      const totals = statsData?.totals;
+      if (totals && typeof totals === 'object') {
+        const tVal = totals.solar_yield_forecast ?? totals.forecast;
+        if (todayKwh === null && typeof tVal === 'number') {
+          todayKwh = tVal / 1000;
+        }
+      }
+
+      return { points, todayKwh, tomorrowKwh };
+    }
+
+    function renderVictronLiveCards() {
+      const section = document.getElementById('vrmLiveSection');
+      if (!victronState.connected || !victronState.live) {
+        section.classList.remove('visible');
+        return;
+      }
+      section.classList.add('visible');
+
+      const l = victronState.live;
+      document.getElementById('vrmKpiPv').textContent = l.pvPowerW !== null ? `${Math.round(l.pvPowerW)} W` : '—';
+      document.getElementById('vrmKpiPvSub').textContent = victronState.siteName || 'Victron Solarladeregler';
+
+      if (l.socPct !== null) {
+        document.getElementById('vrmKpiBat').textContent = `${fmtDe(l.socPct, 0)} %`;
+      } else if (l.batVoltageV !== null) {
+        document.getElementById('vrmKpiBat').textContent = `${fmtDe(l.batVoltageV, 2)} V`;
+      } else {
+        document.getElementById('vrmKpiBat').textContent = '—';
+      }
+
+      const batParts = [];
+      if (l.batVoltageV !== null) batParts.push(`${fmtDe(l.batVoltageV, 2)} V`);
+      if (l.batCurrentA !== null) batParts.push(`${l.batCurrentA >= 0 ? '+' : ''}${fmtDe(l.batCurrentA, 1)} A`);
+      if (l.batPowerW !== null) batParts.push(`${Math.round(l.batPowerW)} W`);
+      document.getElementById('vrmKpiBatSub').textContent = batParts.length ? batParts.join(' · ') : 'Spannung / Strom / Leistung';
+
+      document.getElementById('vrmKpiLoad').textContent = l.loadPowerW !== null ? `${Math.round(l.loadPowerW)} W` : '—';
+      document.getElementById('vrmKpiLoadSub').textContent = 'DC- / AC-Last';
+
+      if (victronState.todayForecastKwh !== null) {
+        const tomText = victronState.tomorrowForecastKwh !== null
+          ? `Morgen: ${fmtDe(victronState.tomorrowForecastKwh)} kWh`
+          : 'VRM Solar-Prognose';
+        document.getElementById('vrmKpiForecast').textContent = `${fmtDe(victronState.todayForecastKwh)} kWh`;
+        document.getElementById('vrmKpiForecastSub').textContent = `Heute · ${tomText}`;
+      } else {
+        document.getElementById('vrmKpiForecast').textContent = 'Nicht verfügbar';
+        document.getElementById('vrmKpiForecastSub').textContent = 'Keine VRM-Prognosedaten';
+      }
+
+      document.getElementById('vrmLiveTimestamp').textContent = victronState.lastSync
+        ? `Live · ${victronState.lastSync.toLocaleTimeString('de-DE')}`
+        : 'Live';
+    }
+
+    function configureAutoRefresh() {
+      if (vrmAutoRefreshTimer) {
+        clearInterval(vrmAutoRefreshTimer);
+        vrmAutoRefreshTimer = null;
+      }
+      if (victronState.connected && document.getElementById('vrmAutoRefresh').checked) {
+        vrmAutoRefreshTimer = setInterval(() => {
+          connectVictron(true);
+        }, 5 * 60 * 1000);
+      }
+    }
+
+    async function connectVictron(isAuto = false) {
+      const token = document.getElementById('vrmToken').value.trim();
+      const manualSiteId = document.getElementById('vrmSiteId').value.trim();
+      const btn = document.getElementById('vrmConnectBtn');
+
+      if (!token) {
+        setVrmBadge('warn', 'Token fehlt');
+        setVrmHint('Bitte gib zuerst dein <strong>VRM Access Token</strong> ein (VRM-Portal → Einstellungen → Integrationen → Zugriffstoken).', true);
+        return;
+      }
+
+      saveVrmConfig();
+      btn.disabled = true;
+      if (!isAuto) btn.textContent = 'Verbinde...';
+      setVrmBadge('info', 'Verbinde...');
+
+      try {
+        const site = await resolveVrmSite(token, manualSiteId);
+        const siteId = site.idSite;
+
+        // Live-Diagnostics abrufen
+        const diagData = await vrmFetch(`/installations/${encodeURIComponent(siteId)}/diagnostics?count=100`, token);
+        const live = parseDiagnostics(diagData?.records);
+
+        // Victron PV-Prognose (nächste 72h) abrufen (optional, darf nicht die gesamte Verbindung abbrechen)
+        let forecastInfo = { points: [], todayKwh: null, tomorrowKwh: null };
+        try {
+          const startSec = Math.floor(Date.now() / 1000) - 3600;
+          const endSec = startSec + 72 * 3600;
+          const statsData = await vrmFetch(
+            `/installations/${encodeURIComponent(siteId)}/stats?type=forecast&start=${startSec}&end=${endSec}`,
+            token
+          );
+          forecastInfo = parseVrmForecastStats(statsData);
+        } catch (_) {
+          // Manche Anlagen haben noch keine VRM-PV-Prognose aktiviert
+        }
+
+        victronState = {
+          connected: true,
+          siteId,
+          siteName: site.name,
+          live,
+          forecastPoints: forecastInfo.points,
+          todayForecastKwh: forecastInfo.todayKwh,
+          tomorrowForecastKwh: forecastInfo.tomorrowKwh,
+          lastSync: new Date()
+        };
+
+        // Optional Live-SoC übernehmen
+        if (document.getElementById('vrmSyncSoc').checked && live.socPct !== null) {
+          document.getElementById('soc').value = Math.round(live.socPct);
+        }
+
+        setVrmBadge('ok', 'Verbunden');
+        const siteBadge = document.getElementById('vrmSiteBadge');
+        siteBadge.style.display = 'inline-flex';
+        siteBadge.textContent = `${site.name} (ID ${siteId})`;
+        document.getElementById('vrmDisconnectBtn').style.display = 'inline-block';
+        document.getElementById('vrmLastSync').textContent = `Zuletzt aktualisiert: ${victronState.lastSync.toLocaleTimeString('de-DE')}`;
+        setVrmHint(
+          '<strong>Verbunden!</strong> Live-Daten wurden erfolgreich geladen.' +
+          (forecastInfo.points.length
+            ? ' Die Victron-PV-Prognose wird zusätzlich im 72h-Diagramm angezeigt.'
+            : ' (Für diese Anlage wurden aktuell keine stündlichen VRM-Prognosewerte geliefert.)')
+        );
+
+        renderVictronLiveCards();
+        renderFromCache(getParams());
+        configureAutoRefresh();
+      } catch (err) {
+        const isCorsOrNetwork = err.name === 'TypeError' || /failed to fetch/i.test(err.message);
+        setVrmBadge('low', 'Fehler');
+        if (isCorsOrNetwork) {
+          setVrmHint(
+            '<strong>CORS- oder Netzwerkfehler:</strong> Dein Browser hat die direkte Anfrage an <code>vrmapi.victronenergy.com</code> blockiert. ' +
+            'Du kannst unter <em>„Erweitert (CORS-Proxy)“</em> eine eigene Proxy-URL (z. B. einen kleinen lokalen Proxy oder kostenlosen Cloudflare Worker) eintragen.',
+            true
+          );
+        } else {
+          setVrmHint(`<strong>Verbindung fehlgeschlagen:</strong> ${err.message}`, true);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Mit Victron verbinden & laden';
+      }
+    }
+
+    function disconnectVictron() {
+      victronState = {
+        connected: false,
+        siteId: null,
+        siteName: '',
+        live: null,
+        forecastPoints: [],
+        todayForecastKwh: null,
+        tomorrowForecastKwh: null,
+        lastSync: null
+      };
+      if (vrmAutoRefreshTimer) {
+        clearInterval(vrmAutoRefreshTimer);
+        vrmAutoRefreshTimer = null;
+      }
+      setVrmBadge('neutral', 'Nicht verbunden');
+      document.getElementById('vrmSiteBadge').style.display = 'none';
+      document.getElementById('vrmDisconnectBtn').style.display = 'none';
+      document.getElementById('vrmLastSync').textContent = '';
+      setVrmHint('<strong>Wo finde ich mein Token?</strong> Im Victron VRM-Portal unter <strong>Einstellungen → Integrationen → Zugriffstoken</strong> ein neues Token erstellen und hier einfügen.');
+      renderVictronLiveCards();
+      renderFromCache(getParams());
+    }
+
+    // --- Event-Listener ---
     const geoInputs = ['lat', 'lon', 'tilt', 'azimuth'];
     const localInputs = ['kwp', 'pr', 'snowLoss', 'consumption', 'batBrutto', 'soc'];
 
@@ -911,7 +1611,10 @@
       });
     });
 
-    document.getElementById('refreshBtn').addEventListener('click', () => loadForecast(true));
+    document.getElementById('refreshBtn').addEventListener('click', () => {
+      loadForecast(true);
+      if (victronState.connected) connectVictron(true);
+    });
     document.getElementById('geoSearchBtn').addEventListener('click', searchLocation);
     document.getElementById('geoSearchInput').addEventListener('keydown', e => {
       if (e.key === 'Enter') searchLocation();
@@ -922,7 +1625,51 @@
       loadForecast(true);
     });
 
+    // Victron UI Events
+    document.getElementById('vrmConnectBtn').addEventListener('click', () => connectVictron(false));
+    document.getElementById('vrmDisconnectBtn').addEventListener('click', disconnectVictron);
+    document.getElementById('vrmToggleTokenBtn').addEventListener('click', () => {
+      const input = document.getElementById('vrmToken');
+      const btn = document.getElementById('vrmToggleTokenBtn');
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      btn.textContent = isHidden ? 'Ausblenden' : 'Anzeigen';
+    });
+
+    function toggleVrmPanel() {
+      const body = document.getElementById('vrmPanelBody');
+      const btn = document.getElementById('vrmCollapseBtn');
+      const header = document.getElementById('vrmToggleHeader');
+      const collapsed = body.classList.toggle('collapsed');
+      btn.textContent = collapsed ? 'Aufklappen' : 'Einklappen';
+      header.setAttribute('aria-expanded', String(!collapsed));
+    }
+    document.getElementById('vrmCollapseBtn').addEventListener('click', e => {
+      e.stopPropagation();
+      toggleVrmPanel();
+    });
+    document.getElementById('vrmToggleHeader').addEventListener('click', toggleVrmPanel);
+    document.getElementById('vrmToggleHeader').addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleVrmPanel();
+      }
+    });
+
+    document.getElementById('vrmAdvancedBtn').addEventListener('click', () => {
+      document.getElementById('vrmAdvancedBox').classList.toggle('open');
+    });
+
+    ['vrmRememberToken', 'vrmSyncSoc', 'vrmAutoRefresh', 'vrmSiteId', 'vrmProxyUrl'].forEach(id => {
+      document.getElementById(id).addEventListener('change', () => {
+        saveVrmConfig();
+        if (id === 'vrmAutoRefresh') configureAutoRefresh();
+      });
+    });
+
+    // --- Start ---
     loadSavedParams();
+    loadVrmConfig();
     syncChemSwitch();
     loadForecast(true);
   </script>
