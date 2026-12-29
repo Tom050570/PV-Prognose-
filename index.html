@@ -471,6 +471,16 @@
           <div class="kpi-value" id="vrmKpiForecast">—</div>
           <div class="kpi-sub" id="vrmKpiForecastSub">Heute / Morgen (VRM)</div>
         </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Watt Peak (Anlage)</div>
+          <div class="kpi-value" id="vrmKpiWattPeak">—</div>
+          <div class="kpi-sub" id="vrmKpiWattPeakSub">Auslastung aktuell</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Smart Solar HQ2443TK2A9</div>
+          <div class="kpi-value" id="vrmKpiMpptState">—</div>
+          <div class="kpi-sub" id="vrmKpiMpptStateSub">MPPT State [100]</div>
+        </div>
       </div>
     </section>
 
@@ -777,6 +787,59 @@
       return { arrow: '→', className: 'trend-flat', text: `stabil (${diff >= 0 ? '+' : ''}${fmtDe(diff, 1)} hPa / 6h)` };
     }
 
+    // --- Isolierte Widget-Helfer (Watt Peak & MPPT State [100]) ---
+    function safeMapMpptState(val) {
+      if (val === null || val === undefined || val === '') {
+        return { label: '—', badge: 'neutral', hint: 'Kein Statuswert' };
+      }
+      const code = Number(val);
+      if (Number.isNaN(code)) {
+        return { label: String(val), badge: 'info', hint: 'MPPT State [100]' };
+      }
+      switch (code) {
+        case 0:   return { label: 'Off', badge: 'neutral', hint: 'Laderegler inaktiv' };
+        case 2:   return { label: 'Fault', badge: 'low', hint: 'Störung / Fehler' };
+        case 3:   return { label: 'Bulk', badge: 'info', hint: 'Hauptladung' };
+        case 4:   return { label: 'Absorption', badge: 'warn', hint: 'Konstantspannung' };
+        case 5:   return { label: 'Float', badge: 'ok', hint: 'Erhaltungsladung' };
+        case 6:   return { label: 'Storage', badge: 'ok', hint: 'Lagermodus' };
+        case 7:   return { label: 'Equalize', badge: 'warn', hint: 'Ausgleichsladung' };
+        case 245: return { label: 'Starting', badge: 'neutral', hint: 'Startvorgang' };
+        case 247: return { label: 'Auto-Eq', badge: 'warn', hint: 'Auto-Ausgleich' };
+        case 252: return { label: 'Ext. Ctrl', badge: 'info', hint: 'Externe Steuerung' };
+        default:  return { label: `Code ${code}`, badge: 'neutral', hint: 'MPPT State [100]' };
+      }
+    }
+
+    function safeRenderExtraVrmWidgets(live) {
+      try {
+        const p = getParams();
+        const wpTotal = Math.round((p.kwp || 0) * 1000);
+        const wpEl = document.getElementById('vrmKpiWattPeak');
+        const wpSub = document.getElementById('vrmKpiWattPeakSub');
+        if (wpEl && wpSub) {
+          wpEl.textContent = wpTotal > 0 ? `${wpTotal} Wp` : '—';
+          if (live && typeof live.pvPowerW === 'number' && wpTotal > 0) {
+            const pct = Math.min(150, Math.max(0, (live.pvPowerW / wpTotal) * 100));
+            wpSub.textContent = `${Math.round(live.pvPowerW)} W live · ${fmtDe(pct, 0)} % Auslastung`;
+          } else {
+            wpSub.textContent = `${fmtDe(p.kwp, 2)} kWp installiert`;
+          }
+        }
+
+        const mpptEl = document.getElementById('vrmKpiMpptState');
+        const mpptSub = document.getElementById('vrmKpiMpptStateSub');
+        if (mpptEl && mpptSub) {
+          const raw = live ? live.mpptState : null;
+          const mapped = safeMapMpptState(raw);
+          mpptEl.innerHTML = `<span class="badge ${mapped.badge}"><span class="dot"></span> ${mapped.label}</span>`;
+          mpptSub.textContent = (raw !== null && raw !== undefined)
+            ? `MPPT State [100] · Rohwert: ${raw}`
+            : 'MPPT State [100] · HQ2443TK2A9';
+        }
+      } catch (_) {}
+    }
+
     // --- Frostwarnung ---
     function updateFrostWarning(currentTemp, hourlyTemps, times, chem) {
       const banner = document.getElementById('frostBanner');
@@ -903,7 +966,7 @@
         const targetMs = new Date(isoStr).getTime();
         if (Number.isNaN(targetMs)) return null;
         let best = null;
-        let bestDiff = 45 * 60 * 1000; // max 45 Minuten Toleranz
+        let bestDiff = 45 * 60 * 1000;
         for (const pt of points) {
           const diff = Math.abs(pt.tsMs - targetMs);
           if (diff <= bestDiff) {
@@ -1018,6 +1081,10 @@
       fullEl.textContent = full.label;
       fullEl.style.color = full.reached ? 'var(--green)' : (full.endSocPct >= 50 ? 'var(--accent)' : 'var(--red)');
       document.getElementById('kpiFullChargeSub').textContent = full.sub;
+
+      if (victronState.connected && victronState.live) {
+        safeRenderExtraVrmWidgets(victronState.live);
+      }
 
       const tbody = document.getElementById('dailyTable');
       tbody.innerHTML = '';
@@ -1287,7 +1354,6 @@
         return { idSite: manualSiteId, name: `Anlage #${manualSiteId}` };
       }
 
-      // 1) Versuch: /users/me/installations (Standard bei VRM Token)
       try {
         const data = await vrmFetch('/users/me/installations', token);
         const list = Array.isArray(data?.records) ? data.records : (Array.isArray(data) ? data : []);
@@ -1296,10 +1362,8 @@
         }
       } catch (err) {
         if (err.name === 'TypeError') throw err;
-        // Fallback weiter unten probieren
       }
 
-      // 2) Fallback: /installations
       const data2 = await vrmFetch('/installations', token);
       const list2 = Array.isArray(data2?.records) ? data2.records : (Array.isArray(data2) ? data2 : []);
       if (list2.length > 0 && list2[0].idSite) {
@@ -1316,17 +1380,34 @@
         batVoltageV: null,
         batCurrentA: null,
         batPowerW: null,
-        loadPowerW: null
+        loadPowerW: null,
+        mpptState: null,
+        mpptDeviceName: null
       };
       if (!Array.isArray(records)) return live;
 
       const byCode = {};
       records.forEach(r => {
-        if (!r || r.rawValue === undefined || r.rawValue === null) return;
-        const val = Number(r.rawValue);
-        if (Number.isNaN(val)) return;
+        if (!r) return;
+        const rawCandidate = r.rawValue ?? r.formattedValue ?? r.value;
+        if (rawCandidate === undefined || rawCandidate === null) return;
+
         const code = String(r.code || '').toLowerCase();
         const desc = String(r.description || '').toLowerCase();
+        const attrId = String(r.idDataAttribute ?? '');
+        const devName = String(r.Device || r.device || r.name || '');
+
+        if (live.mpptState === null && !desc.includes('charger error')) {
+          const matchesMppt = desc.includes('mppt state') || code === 'mppt' || attrId === '100';
+          if (matchesMppt) {
+            const num = Number(r.rawValue ?? rawCandidate);
+            live.mpptState = Number.isNaN(num) ? String(rawCandidate) : num;
+            live.mpptDeviceName = devName || 'Smart Solar HQ2443TK2A9';
+          }
+        }
+
+        const val = Number(r.rawValue);
+        if (Number.isNaN(val)) return;
         if (!(code in byCode)) byCode[code] = val;
 
         if (live.socPct === null && (code === 'bs' || desc.includes('state of charge'))) {
@@ -1341,7 +1422,7 @@
         if (live.batPowerW === null && (code === 'bp' || desc.includes('battery power'))) {
           live.batPowerW = val;
         }
-        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || desc.includes('pv yield') === false && desc.includes('pv power') || desc.includes('solar power'))) {
+        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || (desc.includes('pv yield') === false && desc.includes('pv power')) || desc.includes('solar power'))) {
           live.pvPowerW = val;
         }
         if (live.loadPowerW === null && (code === 'ac' || desc.includes('dc load') || desc.includes('ac consumption') || desc.includes('load power'))) {
@@ -1365,7 +1446,6 @@
         return { points, todayKwh, tomorrowKwh };
       }
 
-      // Victron liefert unter records.solar_yield_forecast oder records.forecast Arrays von [timestampMs, value]
       const series =
         records.solar_yield_forecast ||
         records.forecast ||
@@ -1405,7 +1485,6 @@
       if (hasToday) todayKwh = sumTodayWh / 1000;
       if (hasTomorrow) tomorrowKwh = sumTomorrowWh / 1000;
 
-      // Falls VRM fertige Summen unter totals liefert
       const totals = statsData?.totals;
       if (totals && typeof totals === 'object') {
         const tVal = totals.solar_yield_forecast ?? totals.forecast;
@@ -1460,6 +1539,8 @@
       document.getElementById('vrmLiveTimestamp').textContent = victronState.lastSync
         ? `Live · ${victronState.lastSync.toLocaleTimeString('de-DE')}`
         : 'Live';
+
+      safeRenderExtraVrmWidgets(l);
     }
 
     function configureAutoRefresh() {
@@ -1494,11 +1575,9 @@
         const site = await resolveVrmSite(token, manualSiteId);
         const siteId = site.idSite;
 
-        // Live-Diagnostics abrufen
         const diagData = await vrmFetch(`/installations/${encodeURIComponent(siteId)}/diagnostics?count=100`, token);
         const live = parseDiagnostics(diagData?.records);
 
-        // Victron PV-Prognose (nächste 72h) abrufen (optional, darf nicht die gesamte Verbindung abbrechen)
         let forecastInfo = { points: [], todayKwh: null, tomorrowKwh: null };
         try {
           const startSec = Math.floor(Date.now() / 1000) - 3600;
@@ -1508,9 +1587,7 @@
             token
           );
           forecastInfo = parseVrmForecastStats(statsData);
-        } catch (_) {
-          // Manche Anlagen haben noch keine VRM-PV-Prognose aktiviert
-        }
+        } catch (_) {}
 
         victronState = {
           connected: true,
@@ -1523,7 +1600,6 @@
           lastSync: new Date()
         };
 
-        // Optional Live-SoC übernehmen
         if (document.getElementById('vrmSyncSoc').checked && live.socPct !== null) {
           document.getElementById('soc').value = Math.round(live.socPct);
         }
