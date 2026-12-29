@@ -531,6 +531,11 @@
         <div class="kpi-sub" id="kpiSunSub">Tageslänge: —</div>
       </div>
       <div class="card">
+        <div class="kpi-label">Sonnenstand (Live)</div>
+        <div class="kpi-value" id="kpiSunPos" style="font-size: 1.25rem;">—</div>
+        <div class="kpi-sub" id="kpiSunPosSub">Azimut &amp; Höhenwinkel</div>
+      </div>
+      <div class="card">
         <div class="kpi-label">Luftdruck (Live & Trend)</div>
         <div class="kpi-value" id="kpiPressure">—</div>
         <div class="kpi-sub" id="kpiPressureSub">auf Meereshöhe (hPa)</div>
@@ -853,6 +858,74 @@
       } catch (_) {}
     }
 
+
+    // --- Sonnenstand-Berechnung (Azimut & Höhe, ohne externe API) ---
+    function calcSolarPosition(date, latDeg, lonDeg) {
+      const rad = Math.PI / 180;
+      const deg = 180 / Math.PI;
+      // Julianisches Datum (UTC)
+      const jd = date.getTime() / 86400000 + 2440587.5;
+      const d = jd - 2451545.0;
+
+      // Mittlere Länge & Anomalie der Sonne
+      const g = ((357.529 + 0.98560028 * d) % 360 + 360) % 360;
+      const q = ((280.459 + 0.98564736 * d) % 360 + 360) % 360;
+      const L = ((q + 1.915 * Math.sin(g * rad) + 0.020 * Math.sin(2 * g * rad)) % 360 + 360) % 360;
+
+      // Schiefe der Ekliptik
+      const e = 23.439 - 0.00000036 * d;
+
+      // Rektaszension & Deklination
+      const raRad = Math.atan2(Math.cos(e * rad) * Math.sin(L * rad), Math.cos(L * rad));
+      const declRad = Math.asin(Math.sin(e * rad) * Math.sin(L * rad));
+
+      // Sternzeit Greenwich (GMST in Grad) & lokaler Stundenwinkel
+      const gmst = ((280.46061837 + 360.98564736629 * d) % 360 + 360) % 360;
+      const lmst = ((gmst + lonDeg) % 360 + 360) % 360;
+      const haDeg = lmst - (raRad * deg);
+      const haRad = haDeg * rad;
+
+      const latRad = latDeg * rad;
+      const sinEl = Math.sin(latRad) * Math.sin(declRad) + Math.cos(latRad) * Math.cos(declRad) * Math.cos(haRad);
+      const elDeg = Math.asin(Math.min(1, Math.max(-1, sinEl))) * deg;
+
+      // Azimut (0° = N, 90° = O, 180° = S, 270° = W)
+      const y = -Math.sin(haRad);
+      const x = Math.tan(declRad) * Math.cos(latRad) - Math.sin(latRad) * Math.cos(haRad);
+      const azDeg = ((Math.atan2(y, x) * deg) % 360 + 360) % 360;
+
+      // Tageshöchststand (Sonnenhöchststand / Mittag)
+      const maxElDeg = 90 - Math.abs(latDeg - declRad * deg);
+
+      return { azimuth: azDeg, elevation: elDeg, maxElevation: maxElDeg };
+    }
+
+    function azimuthToCompass(az) {
+      const dirs = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+      const idx = Math.round(((az % 360) + 360) % 360 / 45) % 8;
+      return dirs[idx];
+    }
+
+    function updateSunPositionCard(p) {
+      const el = document.getElementById('kpiSunPos');
+      const sub = document.getElementById('kpiSunPosSub');
+      if (!el || !sub) return;
+      const params = p || getParams();
+      const pos = calcSolarPosition(new Date(), params.lat, params.lon);
+      const azRound = Math.round(pos.azimuth);
+      const comp = azimuthToCompass(pos.azimuth);
+
+      if (pos.elevation >= 0) {
+        el.textContent = `${fmtDe(pos.elevation, 1)}° · ${azRound}° (${comp})`;
+        el.style.color = pos.elevation < 15 ? 'var(--accent)' : 'var(--text)';
+        sub.textContent = `Höhe: ${fmtDe(pos.elevation, 1)}° · Tagesmax.: ~${fmtDe(pos.maxElevation, 1)}°`;
+      } else {
+        el.textContent = `Unter Horizont`;
+        el.style.color = 'var(--muted)';
+        sub.textContent = `Höhe: ${fmtDe(pos.elevation, 1)}° · Azimut: ${azRound}° (${comp})`;
+      }
+    }
+
     // --- Frostwarnung ---
     function updateFrostWarning(currentTemp, hourlyTemps, times, chem) {
       const banner = document.getElementById('frostBanner');
@@ -1007,6 +1080,7 @@
         `Standort: ${p.lat.toFixed(4)}° N, ${p.lon.toFixed(4)}° O | ${p.tilt}° Neigung | ${p.azimuth}° Azimut${snowNote} | Open-Meteo${vrmNote}`;
 
       updateFrostWarning(currentTemp, hourlyTemps, times, p.chem);
+      updateSunPositionCard(p);
       renderWeatherStrip(times, hourlyWeather, hourlyCloud);
 
       const tempEl = document.getElementById('kpiTemp');
@@ -1811,6 +1885,8 @@
     loadSavedParams();
     loadVrmConfig();
     syncChemSwitch();
+    updateSunPositionCard();
+    setInterval(() => updateSunPositionCard(), 60000);
     loadForecast(true);
   </script>
 </body>
