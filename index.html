@@ -481,6 +481,16 @@
           <div class="kpi-value" id="vrmKpiMpptState">—</div>
           <div class="kpi-sub" id="vrmKpiMpptStateSub">MPPT State [100]</div>
         </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Time to go (Restlaufzeit)</div>
+          <div class="kpi-value" id="vrmKpiTtg">—</div>
+          <div class="kpi-sub" id="vrmKpiTtgSub">Verbleibende Reststunden</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Verbrauchte Ah (Live)</div>
+          <div class="kpi-value" id="vrmKpiConsumedAh">—</div>
+          <div class="kpi-sub" id="vrmKpiConsumedAhSub">Consumed Amphours</div>
+        </div>
       </div>
     </section>
 
@@ -853,6 +863,68 @@
             mpptSub.textContent = `Debug: ${live.mpptDebugHint}`;
           } else {
             mpptSub.textContent = 'MPPT State [100] · HQ2443TK2A9';
+          }
+        }
+
+        // Time to go (Restlaufzeit) + Fallback-Berechnung aus SoC, DoD & Netto-Last
+        const ttgEl = document.getElementById('vrmKpiTtg');
+        const ttgSub = document.getElementById('vrmKpiTtgSub');
+        if (ttgEl && ttgSub) {
+          if (live && live.ttgSource === 'VRM' && live.ttgRaw !== null && live.ttgRaw !== undefined && live.ttgRaw !== '') {
+            const rawStr = String(live.ttgRaw).trim();
+            if (rawStr.toLowerCase().includes('inf') || rawStr.includes('∞')) {
+              ttgEl.textContent = '∞ (Laden)';
+              ttgEl.style.color = 'var(--green)';
+              ttgSub.textContent = 'VRM Time to go · Kein Netto-Entladen';
+            } else if (typeof live.ttgHours === 'number' && live.ttgHours >= 0) {
+              const h = Math.floor(live.ttgHours);
+              const m = Math.round((live.ttgHours - h) * 60);
+              ttgEl.textContent = h >= 48 ? `${fmtDe(live.ttgHours / 24, 1)} Tage` : `${h} Std. ${m} Min.`;
+              ttgEl.style.color = live.ttgHours < 6 ? 'var(--red)' : (live.ttgHours < 18 ? 'var(--accent)' : 'var(--green)');
+              ttgSub.textContent = `VRM Live (${rawStr})`;
+            } else {
+              ttgEl.textContent = rawStr;
+              ttgEl.style.color = 'var(--text)';
+              ttgSub.textContent = 'VRM Time to go';
+            }
+          } else {
+            // Fallback-Schätzung aus aktuellem SoC, Reservegrenze (DoD) und Netto-Entladeleistung
+            const profile = BATTERY_PROFILES[p.chem] || BATTERY_PROFILES.lead;
+            const socNow = (live && typeof live.socPct === 'number') ? live.socPct : p.soc;
+            const currentKwh = (socNow / 100) * p.batBrutto;
+            const reserveKwh = (profile.minSocPct / 100) * p.batBrutto;
+            const availKwh = Math.max(0, currentKwh - reserveKwh);
+            const netLoadW = (live && typeof live.batPowerW === 'number' && live.batPowerW < 0)
+              ? Math.abs(live.batPowerW)
+              : ((live && typeof live.loadPowerW === 'number' ? live.loadPowerW : (p.consumption * 1000 / 24)) - (live && typeof live.pvPowerW === 'number' ? live.pvPowerW : 0));
+
+            if (netLoadW > 1) {
+              const estHours = (availKwh * 1000) / netLoadW;
+              const h = Math.floor(estHours);
+              const m = Math.round((estHours - h) * 60);
+              ttgEl.textContent = estHours >= 48 ? `~${fmtDe(estHours / 24, 1)} Tage` : `~${h} Std. ${m} Min.`;
+              ttgEl.style.color = estHours < 6 ? 'var(--red)' : (estHours < 18 ? 'var(--accent)' : 'var(--green)');
+              ttgSub.textContent = `Geschätzt bis ${profile.minSocPct} % Reserve (${Math.round(netLoadW)} W Netto-Last)`;
+            } else {
+              ttgEl.textContent = '∞ (Laden)';
+              ttgEl.style.color = 'var(--green)';
+              ttgSub.textContent = `Kein Netto-Entladen · SoC ${fmtDe(socNow, 0)} %`;
+            }
+          }
+        }
+
+        // Verbrauchte Ah (Consumed Amphours)
+        const ahEl = document.getElementById('vrmKpiConsumedAh');
+        const ahSub = document.getElementById('vrmKpiConsumedAhSub');
+        if (ahEl && ahSub) {
+          if (live && typeof live.consumedAh === 'number') {
+            ahEl.textContent = `${fmtDe(Math.abs(live.consumedAh), 1)} Ah`;
+            ahEl.style.color = live.consumedAh === 0 ? 'var(--green)' : 'var(--text)';
+            ahSub.textContent = `VRM Live (${live.consumedAhDesc || 'Consumed Ah'})`;
+          } else {
+            ahEl.textContent = '—';
+            ahEl.style.color = 'var(--muted)';
+            ahSub.textContent = 'Kein Shunt/BMV-Wert (ce) in VRM';
           }
         }
       } catch (_) {}
@@ -1471,7 +1543,13 @@
         mpptState: null,
         mpptDeviceName: null,
         mpptMatchedDesc: null,
-        mpptDebugHint: null
+        mpptDebugHint: null,
+        ttgHours: null,
+        ttgRaw: null,
+        ttgSource: null,
+        consumedAh: null,
+        consumedAhRaw: null,
+        consumedAhDesc: null
       };
       if (!Array.isArray(records)) return live;
 
@@ -1538,6 +1616,26 @@
         }
         if (live.loadPowerW === null && (code === 'ac' || descLow.includes('dc load') || descLow.includes('ac consumption') || descLow.includes('load power'))) {
           live.loadPowerW = val;
+        }
+
+        // Time to go (TTG) aus VRM auslesen (SmartShunt / BMV)
+        if (live.ttgHours === null && (code === 'ttg' || descLow.includes('time to go'))) {
+          const fmtLow = String(r.formattedValue || '').toLowerCase();
+          live.ttgRaw = r.formattedValue ?? r.rawValue;
+          live.ttgSource = 'VRM';
+          if (fmtLow.includes('d') || fmtLow.includes('h') || fmtLow.includes('m') || fmtLow.includes('∞') || fmtLow.includes('infinite')) {
+            live.ttgHours = val;
+          } else {
+            // VRM liefert TTG typischerweise in Sekunden (oder Stunden bei kleinen Werten)
+            live.ttgHours = val > 240 ? (val / 3600) : val;
+          }
+        }
+
+        // Verbrauchte Ah (Consumed Amphours) aus VRM auslesen
+        if (live.consumedAh === null && (code === 'ce' || descLow.includes('consumed amphours') || descLow.includes('consumed ah'))) {
+          live.consumedAh = val;
+          live.consumedAhRaw = r.formattedValue ?? `${val} Ah`;
+          live.consumedAhDesc = desc || code || 'Consumed Ah';
         }
       });
 
