@@ -471,6 +471,16 @@
           <div class="kpi-value" id="vrmKpiForecast">—</div>
           <div class="kpi-sub" id="vrmKpiForecastSub">Heute / Morgen (VRM)</div>
         </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Watt Peak (Anlage)</div>
+          <div class="kpi-value" id="vrmKpiWattPeak">—</div>
+          <div class="kpi-sub" id="vrmKpiWattPeakSub">Auslastung aktuell</div>
+        </div>
+        <div class="card vrm-kpi-card">
+          <div class="kpi-label">Smart Solar HQ2443TK2A9</div>
+          <div class="kpi-value" id="vrmKpiMpptState">—</div>
+          <div class="kpi-sub" id="vrmKpiMpptStateSub">MPPT State [100]</div>
+        </div>
       </div>
     </section>
 
@@ -777,6 +787,30 @@
       return { arrow: '→', className: 'trend-flat', text: `stabil (${diff >= 0 ? '+' : ''}${fmtDe(diff, 1)} hPa / 6h)` };
     }
 
+    // --- Victron MPPT State [100] Mapping ---
+    function mapVictronMpptState(stateVal) {
+      if (stateVal === null || stateVal === undefined || stateVal === '') {
+        return { label: '—', badge: 'neutral', hint: 'Kein Statuswert' };
+      }
+      const code = Number(stateVal);
+      if (Number.isNaN(code)) {
+        return { label: String(stateVal), badge: 'info', hint: 'MPPT State [100]' };
+      }
+      switch (code) {
+        case 0:   return { label: 'Off', badge: 'neutral', hint: 'Laderegler inaktiv' };
+        case 2:   return { label: 'Fault', badge: 'low', hint: 'Störung / Fehler' };
+        case 3:   return { label: 'Bulk', badge: 'info', hint: 'Hauptladung (max. Strom)' };
+        case 4:   return { label: 'Absorption', badge: 'warn', hint: 'Konstantspannung' };
+        case 5:   return { label: 'Float', badge: 'ok', hint: 'Erhaltungsladung' };
+        case 6:   return { label: 'Storage', badge: 'ok', hint: 'Lagermodus' };
+        case 7:   return { label: 'Equalize', badge: 'warn', hint: 'Ausgleichsladung' };
+        case 245: return { label: 'Starting', badge: 'neutral', hint: 'Startvorgang' };
+        case 247: return { label: 'Auto-Eq', badge: 'warn', hint: 'Auto-Ausgleich' };
+        case 252: return { label: 'Ext. Ctrl', badge: 'info', hint: 'Externe Steuerung' };
+        default:  return { label: `Code ${code}`, badge: 'neutral', hint: 'MPPT State [100]' };
+      }
+    }
+
     // --- Frostwarnung ---
     function updateFrostWarning(currentTemp, hourlyTemps, times, chem) {
       const banner = document.getElementById('frostBanner');
@@ -903,7 +937,7 @@
         const targetMs = new Date(isoStr).getTime();
         if (Number.isNaN(targetMs)) return null;
         let best = null;
-        let bestDiff = 45 * 60 * 1000; // max 45 Minuten Toleranz
+        let bestDiff = 45 * 60 * 1000;
         for (const pt of points) {
           const diff = Math.abs(pt.tsMs - targetMs);
           if (diff <= bestDiff) {
@@ -1018,6 +1052,9 @@
       fullEl.textContent = full.label;
       fullEl.style.color = full.reached ? 'var(--green)' : (full.endSocPct >= 50 ? 'var(--accent)' : 'var(--red)');
       document.getElementById('kpiFullChargeSub').textContent = full.sub;
+
+      // Watt Peak Widget auch bei Änderung von kWp live aktualisieren
+      renderVictronLiveCards();
 
       const tbody = document.getElementById('dailyTable');
       tbody.innerHTML = '';
@@ -1142,536 +1179,4 @@
       saveParams(p);
       const geoKey = `${p.lat}|${p.lon}|${p.tilt}|${p.azimuth}`;
 
-      if (!forceFetch && cachedForecast && geoKey === lastGeoKey) {
-        renderFromCache(p);
-        return;
-      }
-
-      const status = document.getElementById('status');
-      status.classList.remove('error');
-      status.textContent = 'Lade Wetter- und Strahlungsdaten von Open-Meteo...';
-
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
-
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-
-        cachedForecast = {
-          times: data.hourly.time,
-          gti: data.hourly.global_tilted_irradiance,
-          hourlyTemps: data.hourly.temperature_2m,
-          hourlyPressure: data.hourly.pressure_msl,
-          hourlyWeather: data.hourly.weather_code,
-          hourlyCloud: data.hourly.cloud_cover,
-          dailyWeather: data.daily?.weather_code,
-          currentTemp: data.current?.temperature_2m,
-          currentPressure: data.current?.pressure_msl,
-          sunrise: data.daily?.sunrise?.[0],
-          sunset: data.daily?.sunset?.[0]
-        };
-        lastGeoKey = geoKey;
-
-        renderFromCache(p);
-        status.textContent = 'Aktualisiert: ' + new Date().toLocaleTimeString('de-DE') + ' (Parameter lokal gespeichert)';
-      } catch (err) {
-        status.classList.add('error');
-        status.textContent = 'Fehler beim Laden der Daten: ' + err.message;
-      }
-    }
-
-    async function searchLocation() {
-      const q = document.getElementById('geoSearchInput').value.trim();
-      const status = document.getElementById('status');
-      if (!q) return;
-
-      status.classList.remove('error');
-      status.textContent = `Suche Ort „${q}“...`;
-
-      try {
-        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=de&format=json`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!data.results || !data.results.length) {
-          status.classList.add('error');
-          status.textContent = `Ort „${q}“ nicht gefunden.`;
-          return;
-        }
-        const hit = data.results[0];
-        document.getElementById('lat').value = hit.latitude.toFixed(6);
-        document.getElementById('lon').value = hit.longitude.toFixed(6);
-        status.textContent = `Standort übernommen: ${hit.name}${hit.country ? ', ' + hit.country : ''}`;
-        loadForecast(true);
-      } catch (err) {
-        status.classList.add('error');
-        status.textContent = 'Fehler bei der Ortssuche: ' + err.message;
-      }
-    }
-
-    // --- Victron VRM API-Integration ---
-    function setVrmBadge(type, text) {
-      const badge = document.getElementById('vrmStatusBadge');
-      badge.className = `badge ${type}`;
-      badge.innerHTML = `<span class="dot"></span> ${text}`;
-    }
-
-    function setVrmHint(html, isError = false) {
-      const box = document.getElementById('vrmHintBox');
-      box.className = isError ? 'hint-box error-box' : 'hint-box';
-      box.innerHTML = html;
-    }
-
-    function saveVrmConfig() {
-      const remember = document.getElementById('vrmRememberToken').checked;
-      const cfg = {
-        remember,
-        token: remember ? document.getElementById('vrmToken').value.trim() : '',
-        siteId: document.getElementById('vrmSiteId').value.trim(),
-        syncSoc: document.getElementById('vrmSyncSoc').checked,
-        autoRefresh: document.getElementById('vrmAutoRefresh').checked,
-        proxyUrl: document.getElementById('vrmProxyUrl').value.trim()
-      };
-      try {
-        localStorage.setItem(VRM_STORAGE_KEY, JSON.stringify(cfg));
-      } catch (_) {}
-    }
-
-    function loadVrmConfig() {
-      try {
-        const raw = localStorage.getItem(VRM_STORAGE_KEY);
-        if (!raw) return;
-        const cfg = JSON.parse(raw);
-        if (!cfg || typeof cfg !== 'object') return;
-        document.getElementById('vrmRememberToken').checked = !!cfg.remember;
-        if (cfg.remember && cfg.token) {
-          document.getElementById('vrmToken').value = cfg.token;
-        }
-        if (cfg.siteId) document.getElementById('vrmSiteId').value = cfg.siteId;
-        if (typeof cfg.syncSoc === 'boolean') document.getElementById('vrmSyncSoc').checked = cfg.syncSoc;
-        if (typeof cfg.autoRefresh === 'boolean') document.getElementById('vrmAutoRefresh').checked = cfg.autoRefresh;
-        if (cfg.proxyUrl) document.getElementById('vrmProxyUrl').value = cfg.proxyUrl;
-      } catch (_) {}
-    }
-
-    function buildVrmUrl(path) {
-      const target = `${VRM_API_BASE}${path}`;
-      const proxy = document.getElementById('vrmProxyUrl').value.trim();
-      if (!proxy) return target;
-      if (proxy.includes('?')) {
-        return `${proxy}${encodeURIComponent(target)}`;
-      }
-      return proxy.endsWith('/') ? `${proxy}${target}` : `${proxy}/${target}`;
-    }
-
-    async function vrmFetch(path, token) {
-      const url = buildVrmUrl(path);
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Token ${token}`,
-          'Accept': 'application/json'
-        }
-      });
-      if (res.status === 401 || res.status === 403) {
-        throw new Error(`Zugriff verweigert (HTTP ${res.status}). Bitte prüfe dein VRM Access Token.`);
-      }
-      if (!res.ok) {
-        throw new Error(`Victron API HTTP ${res.status}`);
-      }
-      return res.json();
-    }
-
-    async function resolveVrmSite(token, manualSiteId) {
-      if (manualSiteId) {
-        return { idSite: manualSiteId, name: `Anlage #${manualSiteId}` };
-      }
-
-      // 1) Versuch: /users/me/installations (Standard bei VRM Token)
-      try {
-        const data = await vrmFetch('/users/me/installations', token);
-        const list = Array.isArray(data?.records) ? data.records : (Array.isArray(data) ? data : []);
-        if (list.length > 0 && list[0].idSite) {
-          return { idSite: String(list[0].idSite), name: list[0].name || `Anlage #${list[0].idSite}` };
-        }
-      } catch (err) {
-        if (err.name === 'TypeError') throw err;
-        // Fallback weiter unten probieren
-      }
-
-      // 2) Fallback: /installations
-      const data2 = await vrmFetch('/installations', token);
-      const list2 = Array.isArray(data2?.records) ? data2.records : (Array.isArray(data2) ? data2 : []);
-      if (list2.length > 0 && list2[0].idSite) {
-        return { idSite: String(list2[0].idSite), name: list2[0].name || `Anlage #${list2[0].idSite}` };
-      }
-
-      throw new Error('Keine Anlage im VRM-Account gefunden. Bitte Installations-ID manuell eingeben.');
-    }
-
-    function parseDiagnostics(records) {
-      const live = {
-        pvPowerW: null,
-        socPct: null,
-        batVoltageV: null,
-        batCurrentA: null,
-        batPowerW: null,
-        loadPowerW: null
-      };
-      if (!Array.isArray(records)) return live;
-
-      const byCode = {};
-      records.forEach(r => {
-        if (!r || r.rawValue === undefined || r.rawValue === null) return;
-        const val = Number(r.rawValue);
-        if (Number.isNaN(val)) return;
-        const code = String(r.code || '').toLowerCase();
-        const desc = String(r.description || '').toLowerCase();
-        if (!(code in byCode)) byCode[code] = val;
-
-        if (live.socPct === null && (code === 'bs' || desc.includes('state of charge'))) {
-          live.socPct = Math.min(100, Math.max(0, val));
-        }
-        if (live.batVoltageV === null && (code === 'v' || code === 'bv' || desc === 'battery voltage')) {
-          live.batVoltageV = val;
-        }
-        if (live.batCurrentA === null && (code === 'i' || code === 'bi' || desc === 'battery current')) {
-          live.batCurrentA = val;
-        }
-        if (live.batPowerW === null && (code === 'bp' || desc.includes('battery power'))) {
-          live.batPowerW = val;
-        }
-        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || desc.includes('pv yield') === false && desc.includes('pv power') || desc.includes('solar power'))) {
-          live.pvPowerW = val;
-        }
-        if (live.loadPowerW === null && (code === 'ac' || desc.includes('dc load') || desc.includes('ac consumption') || desc.includes('load power'))) {
-          live.loadPowerW = val;
-        }
-      });
-
-      if (live.batPowerW === null && live.batVoltageV !== null && live.batCurrentA !== null) {
-        live.batPowerW = live.batVoltageV * live.batCurrentA;
-      }
-      return live;
-    }
-
-    function parseVrmForecastStats(statsData) {
-      const records = statsData?.records;
-      const points = [];
-      let todayKwh = null;
-      let tomorrowKwh = null;
-
-      if (!records || typeof records !== 'object') {
-        return { points, todayKwh, tomorrowKwh };
-      }
-
-      // Victron liefert unter records.solar_yield_forecast oder records.forecast Arrays von [timestampMs, value]
-      const series =
-        records.solar_yield_forecast ||
-        records.forecast ||
-        records.Pb ||
-        records.PV ||
-        null;
-
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const tomorrowDate = new Date();
-      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-      const tomorrowStr = tomorrowDate.toISOString().slice(0, 10);
-
-      let sumTodayWh = 0;
-      let sumTomorrowWh = 0;
-      let hasToday = false;
-      let hasTomorrow = false;
-
-      if (Array.isArray(series)) {
-        series.forEach(entry => {
-          if (!Array.isArray(entry) || entry.length < 2) return;
-          const tsMs = Number(entry[0]);
-          const val = Number(entry[1]);
-          if (Number.isNaN(tsMs) || Number.isNaN(val)) return;
-          points.push({ tsMs, watts: Math.max(0, Math.round(val)) });
-
-          const dStr = new Date(tsMs).toISOString().slice(0, 10);
-          if (dStr === todayStr) {
-            sumTodayWh += val;
-            hasToday = true;
-          } else if (dStr === tomorrowStr) {
-            sumTomorrowWh += val;
-            hasTomorrow = true;
-          }
-        });
-      }
-
-      if (hasToday) todayKwh = sumTodayWh / 1000;
-      if (hasTomorrow) tomorrowKwh = sumTomorrowWh / 1000;
-
-      // Falls VRM fertige Summen unter totals liefert
-      const totals = statsData?.totals;
-      if (totals && typeof totals === 'object') {
-        const tVal = totals.solar_yield_forecast ?? totals.forecast;
-        if (todayKwh === null && typeof tVal === 'number') {
-          todayKwh = tVal / 1000;
-        }
-      }
-
-      return { points, todayKwh, tomorrowKwh };
-    }
-
-    function renderVictronLiveCards() {
-      const section = document.getElementById('vrmLiveSection');
-      if (!victronState.connected || !victronState.live) {
-        section.classList.remove('visible');
-        return;
-      }
-      section.classList.add('visible');
-
-      const l = victronState.live;
-      document.getElementById('vrmKpiPv').textContent = l.pvPowerW !== null ? `${Math.round(l.pvPowerW)} W` : '—';
-      document.getElementById('vrmKpiPvSub').textContent = victronState.siteName || 'Victron Solarladeregler';
-
-      if (l.socPct !== null) {
-        document.getElementById('vrmKpiBat').textContent = `${fmtDe(l.socPct, 0)} %`;
-      } else if (l.batVoltageV !== null) {
-        document.getElementById('vrmKpiBat').textContent = `${fmtDe(l.batVoltageV, 2)} V`;
-      } else {
-        document.getElementById('vrmKpiBat').textContent = '—';
-      }
-
-      const batParts = [];
-      if (l.batVoltageV !== null) batParts.push(`${fmtDe(l.batVoltageV, 2)} V`);
-      if (l.batCurrentA !== null) batParts.push(`${l.batCurrentA >= 0 ? '+' : ''}${fmtDe(l.batCurrentA, 1)} A`);
-      if (l.batPowerW !== null) batParts.push(`${Math.round(l.batPowerW)} W`);
-      document.getElementById('vrmKpiBatSub').textContent = batParts.length ? batParts.join(' · ') : 'Spannung / Strom / Leistung';
-
-      document.getElementById('vrmKpiLoad').textContent = l.loadPowerW !== null ? `${Math.round(l.loadPowerW)} W` : '—';
-      document.getElementById('vrmKpiLoadSub').textContent = 'DC- / AC-Last';
-
-      if (victronState.todayForecastKwh !== null) {
-        const tomText = victronState.tomorrowForecastKwh !== null
-          ? `Morgen: ${fmtDe(victronState.tomorrowForecastKwh)} kWh`
-          : 'VRM Solar-Prognose';
-        document.getElementById('vrmKpiForecast').textContent = `${fmtDe(victronState.todayForecastKwh)} kWh`;
-        document.getElementById('vrmKpiForecastSub').textContent = `Heute · ${tomText}`;
-      } else {
-        document.getElementById('vrmKpiForecast').textContent = 'Nicht verfügbar';
-        document.getElementById('vrmKpiForecastSub').textContent = 'Keine VRM-Prognosedaten';
-      }
-
-      document.getElementById('vrmLiveTimestamp').textContent = victronState.lastSync
-        ? `Live · ${victronState.lastSync.toLocaleTimeString('de-DE')}`
-        : 'Live';
-    }
-
-    function configureAutoRefresh() {
-      if (vrmAutoRefreshTimer) {
-        clearInterval(vrmAutoRefreshTimer);
-        vrmAutoRefreshTimer = null;
-      }
-      if (victronState.connected && document.getElementById('vrmAutoRefresh').checked) {
-        vrmAutoRefreshTimer = setInterval(() => {
-          connectVictron(true);
-        }, 5 * 60 * 1000);
-      }
-    }
-
-    async function connectVictron(isAuto = false) {
-      const token = document.getElementById('vrmToken').value.trim();
-      const manualSiteId = document.getElementById('vrmSiteId').value.trim();
-      const btn = document.getElementById('vrmConnectBtn');
-
-      if (!token) {
-        setVrmBadge('warn', 'Token fehlt');
-        setVrmHint('Bitte gib zuerst dein <strong>VRM Access Token</strong> ein (VRM-Portal → Einstellungen → Integrationen → Zugriffstoken).', true);
-        return;
-      }
-
-      saveVrmConfig();
-      btn.disabled = true;
-      if (!isAuto) btn.textContent = 'Verbinde...';
-      setVrmBadge('info', 'Verbinde...');
-
-      try {
-        const site = await resolveVrmSite(token, manualSiteId);
-        const siteId = site.idSite;
-
-        // Live-Diagnostics abrufen
-        const diagData = await vrmFetch(`/installations/${encodeURIComponent(siteId)}/diagnostics?count=100`, token);
-        const live = parseDiagnostics(diagData?.records);
-
-        // Victron PV-Prognose (nächste 72h) abrufen (optional, darf nicht die gesamte Verbindung abbrechen)
-        let forecastInfo = { points: [], todayKwh: null, tomorrowKwh: null };
-        try {
-          const startSec = Math.floor(Date.now() / 1000) - 3600;
-          const endSec = startSec + 72 * 3600;
-          const statsData = await vrmFetch(
-            `/installations/${encodeURIComponent(siteId)}/stats?type=forecast&start=${startSec}&end=${endSec}`,
-            token
-          );
-          forecastInfo = parseVrmForecastStats(statsData);
-        } catch (_) {
-          // Manche Anlagen haben noch keine VRM-PV-Prognose aktiviert
-        }
-
-        victronState = {
-          connected: true,
-          siteId,
-          siteName: site.name,
-          live,
-          forecastPoints: forecastInfo.points,
-          todayForecastKwh: forecastInfo.todayKwh,
-          tomorrowForecastKwh: forecastInfo.tomorrowKwh,
-          lastSync: new Date()
-        };
-
-        // Optional Live-SoC übernehmen
-        if (document.getElementById('vrmSyncSoc').checked && live.socPct !== null) {
-          document.getElementById('soc').value = Math.round(live.socPct);
-        }
-
-        setVrmBadge('ok', 'Verbunden');
-        const siteBadge = document.getElementById('vrmSiteBadge');
-        siteBadge.style.display = 'inline-flex';
-        siteBadge.textContent = `${site.name} (ID ${siteId})`;
-        document.getElementById('vrmDisconnectBtn').style.display = 'inline-block';
-        document.getElementById('vrmLastSync').textContent = `Zuletzt aktualisiert: ${victronState.lastSync.toLocaleTimeString('de-DE')}`;
-        setVrmHint(
-          '<strong>Verbunden!</strong> Live-Daten wurden erfolgreich geladen.' +
-          (forecastInfo.points.length
-            ? ' Die Victron-PV-Prognose wird zusätzlich im 72h-Diagramm angezeigt.'
-            : ' (Für diese Anlage wurden aktuell keine stündlichen VRM-Prognosewerte geliefert.)')
-        );
-
-        renderVictronLiveCards();
-        renderFromCache(getParams());
-        configureAutoRefresh();
-      } catch (err) {
-        const isCorsOrNetwork = err.name === 'TypeError' || /failed to fetch/i.test(err.message);
-        setVrmBadge('low', 'Fehler');
-        if (isCorsOrNetwork) {
-          setVrmHint(
-            '<strong>CORS- oder Netzwerkfehler:</strong> Dein Browser hat die direkte Anfrage an <code>vrmapi.victronenergy.com</code> blockiert. ' +
-            'Du kannst unter <em>„Erweitert (CORS-Proxy)“</em> eine eigene Proxy-URL (z. B. einen kleinen lokalen Proxy oder kostenlosen Cloudflare Worker) eintragen.',
-            true
-          );
-        } else {
-          setVrmHint(`<strong>Verbindung fehlgeschlagen:</strong> ${err.message}`, true);
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Mit Victron verbinden & laden';
-      }
-    }
-
-    function disconnectVictron() {
-      victronState = {
-        connected: false,
-        siteId: null,
-        siteName: '',
-        live: null,
-        forecastPoints: [],
-        todayForecastKwh: null,
-        tomorrowForecastKwh: null,
-        lastSync: null
-      };
-      if (vrmAutoRefreshTimer) {
-        clearInterval(vrmAutoRefreshTimer);
-        vrmAutoRefreshTimer = null;
-      }
-      setVrmBadge('neutral', 'Nicht verbunden');
-      document.getElementById('vrmSiteBadge').style.display = 'none';
-      document.getElementById('vrmDisconnectBtn').style.display = 'none';
-      document.getElementById('vrmLastSync').textContent = '';
-      setVrmHint('<strong>Wo finde ich mein Token?</strong> Im Victron VRM-Portal unter <strong>Einstellungen → Integrationen → Zugriffstoken</strong> ein neues Token erstellen und hier einfügen.');
-      renderVictronLiveCards();
-      renderFromCache(getParams());
-    }
-
-    // --- Event-Listener ---
-    const geoInputs = ['lat', 'lon', 'tilt', 'azimuth'];
-    const localInputs = ['kwp', 'pr', 'snowLoss', 'consumption', 'batBrutto', 'soc'];
-
-    geoInputs.forEach(id => {
-      document.getElementById(id).addEventListener('change', () => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => loadForecast(true), 250);
-      });
-    });
-
-    localInputs.forEach(id => {
-      document.getElementById(id).addEventListener('input', () => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => loadForecast(false), 120);
-      });
-    });
-
-    document.querySelectorAll('input[name="batteryChem"]').forEach(radio => {
-      radio.addEventListener('change', () => {
-        syncChemSwitch();
-        loadForecast(false);
-      });
-    });
-
-    document.getElementById('refreshBtn').addEventListener('click', () => {
-      loadForecast(true);
-      if (victronState.connected) connectVictron(true);
-    });
-    document.getElementById('geoSearchBtn').addEventListener('click', searchLocation);
-    document.getElementById('geoSearchInput').addEventListener('keydown', e => {
-      if (e.key === 'Enter') searchLocation();
-    });
-    document.getElementById('resetBtn').addEventListener('click', () => {
-      applyParamsToUI(DEFAULTS);
-      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
-      loadForecast(true);
-    });
-
-    // Victron UI Events
-    document.getElementById('vrmConnectBtn').addEventListener('click', () => connectVictron(false));
-    document.getElementById('vrmDisconnectBtn').addEventListener('click', disconnectVictron);
-    document.getElementById('vrmToggleTokenBtn').addEventListener('click', () => {
-      const input = document.getElementById('vrmToken');
-      const btn = document.getElementById('vrmToggleTokenBtn');
-      const isHidden = input.type === 'password';
-      input.type = isHidden ? 'text' : 'password';
-      btn.textContent = isHidden ? 'Ausblenden' : 'Anzeigen';
-    });
-
-    function toggleVrmPanel() {
-      const body = document.getElementById('vrmPanelBody');
-      const btn = document.getElementById('vrmCollapseBtn');
-      const header = document.getElementById('vrmToggleHeader');
-      const collapsed = body.classList.toggle('collapsed');
-      btn.textContent = collapsed ? 'Aufklappen' : 'Einklappen';
-      header.setAttribute('aria-expanded', String(!collapsed));
-    }
-    document.getElementById('vrmCollapseBtn').addEventListener('click', e => {
-      e.stopPropagation();
-      toggleVrmPanel();
-    });
-    document.getElementById('vrmToggleHeader').addEventListener('click', toggleVrmPanel);
-    document.getElementById('vrmToggleHeader').addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleVrmPanel();
-      }
-    });
-
-    document.getElementById('vrmAdvancedBtn').addEventListener('click', () => {
-      document.getElementById('vrmAdvancedBox').classList.toggle('open');
-    });
-
-    ['vrmRememberToken', 'vrmSyncSoc', 'vrmAutoRefresh', 'vrmSiteId', 'vrmProxyUrl'].forEach(id => {
-      document.getElementById(id).addEventListener('change', () => {
-        saveVrmConfig();
-        if (id === 'vrmAutoRefresh') configureAutoRefresh();
-      });
-    });
-
-    // --- Start ---
-    loadSavedParams();
-    loadVrmConfig();
-    syncChemSwitch();
-    loadForecast(true);
-  </script>
-</body>
-</html>
+      if (!forceFetch && cachedForecast && geoKey
