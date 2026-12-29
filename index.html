@@ -1401,7 +1401,7 @@
       status.classList.remove('error');
       status.textContent = 'Lade Wetter- und Strahlungsdaten von Open-Meteo...';
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=auto&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
 
       try {
         const res = await fetch(url);
@@ -1430,7 +1430,8 @@
         status.textContent = 'Aktualisiert: ' + new Date().toLocaleTimeString('de-DE') + ' (Parameter lokal gespeichert)';
       } catch (err) {
         status.classList.add('error');
-        status.textContent = 'Fehler beim Laden der Daten: ' + err.message;
+        status.textContent = 'Open-Meteo Fehler: ' + err.message + ' (Victron Live-Daten bleiben aktiv)';
+        updateSunPositionCard(p);
       }
     }
 
