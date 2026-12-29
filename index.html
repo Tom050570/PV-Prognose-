@@ -241,7 +241,7 @@
 
     .kpi-label { color: var(--muted); font-size: 0.85rem; margin-bottom: 4px; }
     .kpi-value { font-size: 1.4rem; font-weight: 700; }
-    .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; word-break: break-word; }
     .chart-box { height: 340px; position: relative; margin-bottom: 8px; }
     .settings-grid {
       display: grid;
@@ -651,7 +651,8 @@
       siteId: null,
       siteName: '',
       live: null,
-      forecastPoints: [], // Array von { tsMs, watts }
+      lastDiagRecords: [],
+      forecastPoints: [],
       todayForecastKwh: null,
       tomorrowForecastKwh: null,
       todayYieldKwh: null,
@@ -794,7 +795,14 @@
       }
       const code = Number(val);
       if (Number.isNaN(code)) {
-        return { label: String(val), badge: 'info', hint: 'MPPT State [100]' };
+        const s = String(val).trim();
+        const low = s.toLowerCase();
+        let badge = 'info';
+        if (low.includes('float') || low.includes('storage')) badge = 'ok';
+        else if (low.includes('absorp') || low.includes('equal')) badge = 'warn';
+        else if (low.includes('fault') || low.includes('error')) badge = 'low';
+        else if (low.includes('off')) badge = 'neutral';
+        return { label: s, badge, hint: 'MPPT State [100]' };
       }
       switch (code) {
         case 0:   return { label: 'Off', badge: 'neutral', hint: 'Laderegler inaktiv' };
@@ -833,9 +841,14 @@
           const raw = live ? live.mpptState : null;
           const mapped = safeMapMpptState(raw);
           mpptEl.innerHTML = `<span class="badge ${mapped.badge}"><span class="dot"></span> ${mapped.label}</span>`;
-          mpptSub.textContent = (raw !== null && raw !== undefined)
-            ? `MPPT State [100] · Rohwert: ${raw}`
-            : 'MPPT State [100] · HQ2443TK2A9';
+          if (raw !== null && raw !== undefined && raw !== '') {
+            const meta = live.mpptMatchedDesc ? `${live.mpptMatchedDesc}` : 'MPPT State [100]';
+            mpptSub.textContent = `${meta} · Rohwert: ${raw}`;
+          } else if (live && live.mpptDebugHint) {
+            mpptSub.textContent = `Debug: ${live.mpptDebugHint}`;
+          } else {
+            mpptSub.textContent = 'MPPT State [100] · HQ2443TK2A9';
+          }
         }
       } catch (_) {}
     }
@@ -1382,53 +1395,100 @@
         batPowerW: null,
         loadPowerW: null,
         mpptState: null,
-        mpptDeviceName: null
+        mpptDeviceName: null,
+        mpptMatchedDesc: null,
+        mpptDebugHint: null
       };
       if (!Array.isArray(records)) return live;
 
       const byCode = {};
+      const stateCandidates = [];
+
       records.forEach(r => {
         if (!r) return;
-        const rawCandidate = r.rawValue ?? r.formattedValue ?? r.value;
-        if (rawCandidate === undefined || rawCandidate === null) return;
-
+        const rawCandidate = r.formattedValue ?? r.rawValue ?? r.value;
         const code = String(r.code || '').toLowerCase();
-        const desc = String(r.description || '').toLowerCase();
+        const desc = String(r.description || '');
+        const descLow = desc.toLowerCase();
         const attrId = String(r.idDataAttribute ?? '');
         const devName = String(r.Device || r.device || r.name || '');
+        const devLow = devName.toLowerCase();
 
-        if (live.mpptState === null && !desc.includes('charger error')) {
-          const matchesMppt = desc.includes('mppt state') || code === 'mppt' || attrId === '100';
-          if (matchesMppt) {
-            const num = Number(r.rawValue ?? rawCandidate);
-            live.mpptState = Number.isNaN(num) ? String(rawCandidate) : num;
-            live.mpptDeviceName = devName || 'Smart Solar HQ2443TK2A9';
+        // Breite Sammlung möglicher MPPT-/Charge-State-Einträge (für Auto-Diagnose & Fallback)
+        if (rawCandidate !== undefined && rawCandidate !== null && rawCandidate !== '') {
+          const isError = descLow.includes('charger error') || descLow.includes('error code');
+          if (!isError) {
+            const isExactMppt =
+              descLow.includes('mppt state') ||
+              descLow.includes('charge state') ||
+              descLow === 'state' ||
+              descLow.includes('charger state') ||
+              code === 'mppt' ||
+              code === 'cs' ||
+              code === 'sc' ||
+              attrId === '100' ||
+              attrId === '108' ||
+              attrId === '85';
+
+            if (isExactMppt) {
+              stateCandidates.push({
+                priority: (devLow.includes('solar') || devLow.includes('mppt') || devLow.includes('hq2443')) ? 1 : 2,
+                raw: r.rawValue !== undefined && r.rawValue !== null ? r.rawValue : rawCandidate,
+                formatted: r.formattedValue,
+                desc: desc || code || `Attr ${attrId}`,
+                devName: devName || 'Smart Solar HQ2443TK2A9'
+              });
+            }
           }
         }
 
+        if (r.rawValue === undefined || r.rawValue === null) return;
         const val = Number(r.rawValue);
         if (Number.isNaN(val)) return;
         if (!(code in byCode)) byCode[code] = val;
 
-        if (live.socPct === null && (code === 'bs' || desc.includes('state of charge'))) {
+        if (live.socPct === null && (code === 'bs' || descLow.includes('state of charge'))) {
           live.socPct = Math.min(100, Math.max(0, val));
         }
-        if (live.batVoltageV === null && (code === 'v' || code === 'bv' || desc === 'battery voltage')) {
+        if (live.batVoltageV === null && (code === 'v' || code === 'bv' || descLow === 'battery voltage')) {
           live.batVoltageV = val;
         }
-        if (live.batCurrentA === null && (code === 'i' || code === 'bi' || desc === 'battery current')) {
+        if (live.batCurrentA === null && (code === 'i' || code === 'bi' || descLow === 'battery current')) {
           live.batCurrentA = val;
         }
-        if (live.batPowerW === null && (code === 'bp' || desc.includes('battery power'))) {
+        if (live.batPowerW === null && (code === 'bp' || descLow.includes('battery power'))) {
           live.batPowerW = val;
         }
-        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || (desc.includes('pv yield') === false && desc.includes('pv power')) || desc.includes('solar power'))) {
+        if (live.pvPowerW === null && (code === 'pdc' || code === 'pv' || (descLow.includes('pv yield') === false && descLow.includes('pv power')) || descLow.includes('solar power'))) {
           live.pvPowerW = val;
         }
-        if (live.loadPowerW === null && (code === 'ac' || desc.includes('dc load') || desc.includes('ac consumption') || desc.includes('load power'))) {
+        if (live.loadPowerW === null && (code === 'ac' || descLow.includes('dc load') || descLow.includes('ac consumption') || descLow.includes('load power'))) {
           live.loadPowerW = val;
         }
       });
+
+      if (stateCandidates.length > 0) {
+        stateCandidates.sort((a, b) => a.priority - b.priority);
+        const best = stateCandidates[0];
+        const num = Number(best.raw);
+        live.mpptState = Number.isNaN(num) ? String(best.formatted ?? best.raw) : num;
+        live.mpptDeviceName = best.devName;
+        live.mpptMatchedDesc = best.desc;
+      } else {
+        // Automatische Kurz-Diagnose für die Kachel-Unterzeile, falls nichts gematcht hat
+        const sample = records
+          .filter(r => r && (r.description || r.code))
+          .filter(r => {
+            const d = String(r.Device || r.device || r.description || '').toLowerCase();
+            return d.includes('solar') || d.includes('mppt') || d.includes('state') || d.includes('charge');
+          })
+          .slice(0, 4)
+          .map(r => `${r.code || r.idDataAttribute || '?'}:${r.description || ''}=${r.formattedValue ?? r.rawValue ?? ''}`);
+        live.mpptDebugHint = sample.length ? sample.join(' | ') : `${records.length} Records ohne State/Solar`;
+        try {
+          console.log('[VRM Diagnostics] Kein MPPT-State gematcht. Alle Records:', records);
+        } catch (_) {}
+      }
 
       if (live.batPowerW === null && live.batVoltageV !== null && live.batCurrentA !== null) {
         live.batPowerW = live.batVoltageV * live.batCurrentA;
@@ -1575,8 +1635,10 @@
         const site = await resolveVrmSite(token, manualSiteId);
         const siteId = site.idSite;
 
-        const diagData = await vrmFetch(`/installations/${encodeURIComponent(siteId)}/diagnostics?count=100`, token);
-        const live = parseDiagnostics(diagData?.records);
+        // count=500 damit auch weiter hinten liegende Attribute sicher erfasst werden
+        const diagData = await vrmFetch(`/installations/${encodeURIComponent(siteId)}/diagnostics?count=500`, token);
+        const diagRecords = Array.isArray(diagData?.records) ? diagData.records : [];
+        const live = parseDiagnostics(diagRecords);
 
         let forecastInfo = { points: [], todayKwh: null, tomorrowKwh: null };
         try {
@@ -1594,6 +1656,7 @@
           siteId,
           siteName: site.name,
           live,
+          lastDiagRecords: diagRecords,
           forecastPoints: forecastInfo.points,
           todayForecastKwh: forecastInfo.todayKwh,
           tomorrowForecastKwh: forecastInfo.tomorrowKwh,
@@ -1644,6 +1707,7 @@
         siteId: null,
         siteName: '',
         live: null,
+        lastDiagRecords: [],
         forecastPoints: [],
         todayForecastKwh: null,
         tomorrowForecastKwh: null,
