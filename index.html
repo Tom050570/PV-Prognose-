@@ -550,6 +550,11 @@
         <div class="kpi-value" id="kpiPressure">—</div>
         <div class="kpi-sub" id="kpiPressureSub">auf Meereshöhe (hPa)</div>
       </div>
+      <div class="card">
+        <div class="kpi-label">Wind (Live & Böen)</div>
+        <div class="kpi-value" id="kpiWind">—</div>
+        <div class="kpi-sub" id="kpiWindSub">10 m Höhe · Open-Meteo</div>
+      </div>
     </div>
 
     <div class="card" style="margin-bottom: 20px;">
@@ -1142,7 +1147,8 @@
       if (!cachedForecast) return;
       const {
         times, gti, hourlyTemps, hourlyPressure, hourlyWeather, hourlyCloud,
-        dailyWeather, currentTemp, currentPressure, sunrise, sunset
+        dailyWeather, currentTemp, currentPressure,
+        currentWindSpeed, currentWindGusts, currentWindDir, sunrise, sunset
       } = cachedForecast;
 
       const snowFactor = 1 - (p.snowLoss / 100);
@@ -1200,6 +1206,24 @@
       } else {
         pressureEl.textContent = '—';
         pressureSubEl.textContent = 'auf Meereshöhe (hPa)';
+      }
+
+      const windEl = document.getElementById('kpiWind');
+      const windSubEl = document.getElementById('kpiWindSub');
+      if (windEl && windSubEl) {
+        if (typeof currentWindSpeed === 'number') {
+          const dirComp = typeof currentWindDir === 'number' ? azimuthToCompass(currentWindDir) : '';
+          const dirDeg = typeof currentWindDir === 'number' ? `${Math.round(currentWindDir)}°` : '';
+          windEl.textContent = `${fmtDe(currentWindSpeed, 1)} km/h`;
+          windEl.style.color = currentWindSpeed >= 40 ? 'var(--red)' : (currentWindSpeed >= 25 ? 'var(--accent)' : 'var(--text)');
+          const gustText = typeof currentWindGusts === 'number' ? `Böen: ${fmtDe(currentWindGusts, 1)} km/h` : '';
+          const dirText = dirComp ? `aus ${dirComp} (${dirDeg})` : '';
+          windSubEl.textContent = [gustText, dirText].filter(Boolean).join(' · ') || '10 m Höhe · Open-Meteo';
+        } else {
+          windEl.textContent = '—';
+          windEl.style.color = 'var(--text)';
+          windSubEl.textContent = '10 m Höhe · Open-Meteo';
+        }
       }
 
       const profile = BATTERY_PROFILES[p.chem] || BATTERY_PROFILES.lead;
@@ -1377,7 +1401,7 @@
       status.classList.remove('error');
       status.textContent = 'Lade Wetter- und Strahlungsdaten von Open-Meteo...';
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,pressure_msl,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=global_tilted_irradiance,temperature_2m,pressure_msl,weather_code,cloud_cover&daily=sunrise,sunset,weather_code&timezone=Europe%2FBerlin&forecast_days=7&tilt=${p.tilt}&azimuth=${p.azimuth}`;
 
       try {
         const res = await fetch(url);
@@ -1394,6 +1418,9 @@
           dailyWeather: data.daily?.weather_code,
           currentTemp: data.current?.temperature_2m,
           currentPressure: data.current?.pressure_msl,
+          currentWindSpeed: data.current?.wind_speed_10m,
+          currentWindGusts: data.current?.wind_gusts_10m,
+          currentWindDir: data.current?.wind_direction_10m,
           sunrise: data.daily?.sunrise?.[0],
           sunset: data.daily?.sunset?.[0]
         };
