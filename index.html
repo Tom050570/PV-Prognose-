@@ -367,6 +367,29 @@
       background: currentColor;
       display: inline-block;
     }
+
+    .month-sun-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .month-sun-chip {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+      font-size: 0.78rem;
+    }
+    .month-sun-chip.active {
+      border-color: var(--accent);
+      background: rgba(245, 158, 11, 0.14);
+    }
+    .month-sun-chip .m-name { color: var(--muted); font-size: 0.72rem; }
+    .month-sun-chip.active .m-name { color: var(--accent); font-weight: 700; }
+    .month-sun-chip .m-val { font-weight: 700; font-size: 0.85rem; margin-top: 2px; }
+
     .table-wrap { overflow-x: auto; }
   </style>
 </head>
@@ -546,6 +569,11 @@
         <div class="kpi-sub" id="kpiSunPosSub">Azimut &amp; Höhenwinkel</div>
       </div>
       <div class="card">
+        <div class="kpi-label">PV-Besonnung (Horizont)</div>
+        <div class="kpi-value" id="kpiShading" style="font-size: 1.2rem;">—</div>
+        <div class="kpi-sub" id="kpiShadingSub">VOIBOS Laserscanning 2025</div>
+      </div>
+      <div class="card">
         <div class="kpi-label">Luftdruck (Live & Trend)</div>
         <div class="kpi-value" id="kpiPressure">—</div>
         <div class="kpi-sub" id="kpiPressureSub">auf Meereshöhe (hPa)</div>
@@ -571,6 +599,23 @@
         <canvas id="solarChart"></canvas>
       </div>
       <div class="kpi-sub" id="chartHint">Linke Achse: PV-Leistung (W) · Rechte Achse: Simulierter SoC (%) inkl. DoD-Reservegrenze</div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h2 style="font-size: 1.1rem;">🌄 Horizontprofil &amp; heutige Sonnenbahn (VOIBOS 2025)</h2>
+          <div class="kpi-sub" id="horizonMeta">Gelände (DTM) &amp; Hindernisse wie Gebäude/Bäume (DSM) · Standort: Gartenhaus-Dach (+3,0 m)</div>
+        </div>
+        <span id="horizonWindowBadge" class="badge info">—</span>
+      </div>
+      <div class="chart-box" style="height: 290px;">
+        <canvas id="horizonChart"></canvas>
+      </div>
+      <div class="kpi-sub" style="margin-top:8px;">
+        Monatsmittel reale tägliche Sonnenstunden (VOIBOS / geoland.at Laserscanning 2025):
+      </div>
+      <div id="monthlySunGrid" class="month-sun-grid"></div>
     </div>
 
     <div class="card" style="margin-bottom: 20px;">
@@ -983,6 +1028,192 @@
       return dirs[idx];
     }
 
+
+    // --- VOIBOS Horizontdaten (geoland.at Laserscanning 2025, 0°–359°) ---
+    const VOIBOS_DTM = [13.6, 13.0, 12.6, 12.6, 12.3, 12.0, 12.0, 11.7, 11.4, 11.0, 10.6, 10.1, 10.6, 10.8, 11.0, 11.1, 11.3, 11.5, 11.1, 10.7, 10.7, 10.9, 11.1, 11.0, 10.8, 10.9, 11.1, 11.0, 10.9, 11.1, 11.2, 11.0, 11.0, 10.1, 9.7, 9.8, 10.2, 10.1, 10.0, 9.6, 8.9, 8.3, 7.8, 7.7, 7.1, 6.6, 5.9, 6.3, 6.1, 5.6, 5.3, 5.1, 4.8, 4.3, 4.0, 3.6, 3.1, 2.5, 2.0, 2.0, 2.3, 2.4, 2.4, 3.0, 3.6, 4.1, 4.4, 4.8, 5.4, 5.9, 6.3, 6.6, 6.8, 6.7, 6.8, 7.2, 7.4, 7.3, 6.8, 6.5, 6.5, 6.5, 6.7, 6.9, 7.4, 7.9, 8.2, 8.7, 9.1, 9.8, 10.5, 11.2, 12.0, 12.4, 12.6, 12.9, 13.2, 13.5, 13.8, 14.1, 14.3, 14.4, 14.8, 15.3, 15.6, 16.0, 16.5, 16.6, 16.8, 17.4, 17.8, 18.2, 18.5, 18.8, 19.1, 19.4, 19.8, 20.2, 20.5, 20.8, 21.3, 21.7, 22.0, 22.2, 22.4, 22.7, 22.8, 23.0, 23.1, 23.2, 23.3, 23.4, 23.9, 24.3, 24.6, 24.7, 24.8, 25.0, 25.0, 25.0, 24.9, 24.6, 24.4, 24.4, 24.3, 24.4, 24.5, 24.5, 24.3, 24.2, 24.1, 24.0, 24.0, 24.2, 24.2, 24.2, 24.1, 23.9, 23.8, 23.6, 23.5, 23.3, 23.0, 22.8, 22.8, 22.7, 22.6, 22.5, 22.4, 22.3, 22.2, 22.0, 21.9, 21.8, 21.6, 21.5, 21.4, 21.3, 21.2, 21.1, 21.0, 20.8, 20.5, 20.1, 19.8, 19.6, 19.4, 19.3, 19.2, 19.2, 19.1, 19.1, 18.9, 18.7, 18.6, 18.4, 18.2, 18.0, 17.9, 17.6, 17.4, 17.3, 17.0, 16.8, 16.7, 16.5, 16.3, 16.2, 16.0, 15.8, 15.5, 15.2, 14.9, 14.7, 14.5, 14.2, 13.9, 13.6, 13.3, 13.0, 12.5, 12.2, 11.6, 11.0, 10.4, 9.9, 9.7, 9.4, 9.2, 9.0, 8.7, 8.4, 8.4, 7.9, 7.5, 7.3, 6.5, 6.3, 6.1, 6.2, 6.1, 6.0, 5.9, 5.8, 5.3, 4.9, 4.9, 4.7, 4.6, 4.4, 4.2, 4.3, 4.3, 4.8, 5.6, 6.4, 7.1, 7.9, 8.5, 9.0, 9.5, 9.9, 10.2, 10.3, 10.6, 10.8, 10.9, 10.9, 10.9, 10.8, 10.7, 10.6, 10.6, 10.5, 10.4, 10.2, 10.0, 9.7, 9.3, 9.1, 8.8, 8.5, 8.1, 7.5, 7.1, 6.6, 6.2, 6.5, 7.4, 8.2, 8.7, 9.1, 9.4, 9.5, 10.0, 10.6, 10.9, 11.4, 11.5, 11.7, 11.5, 10.8, 10.5, 10.4, 10.9, 11.0, 11.1, 10.8, 10.7, 11.0, 11.3, 11.7, 12.4, 12.4, 12.6, 12.8, 12.8, 12.6, 12.5, 12.6, 13.0, 12.9, 12.8, 13.0, 13.0, 12.8, 12.9, 13.3, 13.3, 13.3, 13.3, 13.2, 13.4, 13.6, 13.6, 13.3, 12.9, 13.0, 13.4, 13.6, 14.0, 14.4, 14.7, 14.9, 15.1, 15.1, 14.8, 14.1, 13.7, 12.8, 13.0, 13.0, 13.0, 13.7, 13.9, 13.7, 13.6, 13.7, 13.6, 13.5];
+    const VOIBOS_DSM = [17.4, 16.9, 17.7, 18.4, 19.1, 19.7, 20.3, 20.9, 21.4, 21.9, 22.5, 22.9, 23.4, 23.9, 24.5, 25.3, 26.0, 26.5, 26.0, 25.2, 24.4, 23.5, 22.6, 21.6, 20.5, 19.4, 18.2, 16.9, 17.0, 16.7, 15.5, 14.9, 14.4, 14.9, 15.6, 15.1, 14.1, 14.6, 14.5, 13.5, 12.6, 12.5, 12.3, 11.2, 11.4, 10.2, 10.6, 9.4, 10.6, 10.8, 10.5, 10.8, 10.5, 10.4, 9.4, 8.5, 8.2, 9.8, 9.6, 9.2, 7.4, 5.9, 3.9, 5.0, 5.4, 6.0, 6.5, 7.1, 7.6, 7.8, 8.1, 8.3, 8.3, 8.2, 8.5, 8.5, 8.7, 8.7, 9.2, 9.9, 10.8, 15.0, 16.5, 17.8, 17.4, 16.8, 16.0, 16.4, 17.8, 19.6, 20.0, 20.3, 20.2, 19.6, 19.4, 20.9, 21.2, 21.1, 22.0, 23.2, 23.5, 23.2, 22.7, 23.7, 23.6, 25.1, 25.8, 27.0, 27.0, 27.4, 26.6, 27.0, 26.0, 26.4, 26.6, 26.4, 26.2, 26.7, 26.7, 27.6, 27.7, 28.0, 28.1, 28.4, 28.7, 29.2, 28.7, 29.6, 29.7, 29.8, 30.2, 30.1, 30.5, 30.9, 30.8, 32.2, 32.3, 31.5, 31.1, 31.0, 31.1, 30.4, 30.7, 30.5, 30.3, 30.0, 29.9, 30.1, 30.3, 30.0, 30.1, 30.3, 31.8, 31.5, 30.8, 31.1, 32.7, 32.2, 32.1, 32.0, 30.9, 30.8, 30.5, 29.1, 29.7, 28.9, 28.7, 28.3, 27.4, 27.3, 27.5, 28.3, 28.7, 28.1, 28.1, 27.6, 28.0, 27.8, 27.8, 27.8, 27.8, 23.7, 23.7, 24.0, 23.7, 23.0, 24.2, 24.3, 24.2, 23.9, 23.3, 23.5, 23.6, 23.0, 20.8, 20.8, 20.5, 19.6, 19.7, 19.7, 19.8, 20.0, 19.5, 19.0, 18.7, 18.5, 18.3, 19.1, 19.1, 19.6, 19.2, 19.3, 18.8, 18.6, 17.8, 16.5, 16.8, 17.4, 17.4, 16.6, 16.1, 14.5, 14.2, 13.9, 13.0, 12.8, 11.9, 11.4, 11.8, 11.9, 11.3, 10.9, 10.5, 10.4, 9.9, 9.5, 8.7, 8.2, 7.7, 7.1, 8.8, 8.5, 9.2, 9.0, 8.2, 9.5, 11.9, 12.8, 12.6, 12.7, 15.8, 17.0, 17.6, 20.0, 20.6, 20.5, 20.7, 21.7, 21.4, 21.2, 21.4, 21.7, 21.8, 22.5, 22.3, 22.6, 23.2, 23.3, 22.6, 22.4, 22.7, 23.2, 23.0, 22.7, 21.9, 22.6, 22.7, 23.7, 23.5, 22.3, 24.9, 25.2, 25.0, 23.9, 21.8, 21.9, 24.0, 24.4, 25.1, 25.5, 25.6, 25.0, 23.8, 21.9, 24.3, 24.6, 24.8, 24.8, 24.7, 24.1, 23.6, 23.7, 23.7, 23.5, 22.8, 21.2, 19.9, 19.6, 19.5, 18.7, 19.0, 18.6, 16.4, 14.7, 14.7, 15.7, 15.3, 14.5, 16.3, 18.3, 19.4, 19.5, 19.0, 18.5, 18.0, 18.5, 18.6, 17.9, 16.8, 18.0, 17.9, 17.9, 17.4, 17.6, 18.9, 18.5, 17.7, 16.8, 15.0, 13.6, 14.1, 15.0, 14.7, 14.9, 15.1, 15.1, 14.8, 15.5, 15.1, 14.0, 14.3, 15.4, 16.1, 16.4, 17.7, 17.8, 17.9, 17.6, 18.7, 18.4];
+    const VOIBOS_MONTHLY_SUN = {"januar": "00:49", "februar": "04:49", "maerz": "06:59", "april": "09:03", "mai": "11:42", "juni": "12:35", "juli": "12:15", "august": "10:08", "september": "07:41", "oktober": "05:48", "november": "02:10", "dezember": "00:00"};
+    const MONTH_KEYS = [
+      ['januar', 'Jan'], ['februar', 'Feb'], ['maerz', 'Mär'], ['april', 'Apr'],
+      ['mai', 'Mai'], ['juni', 'Jun'], ['juli', 'Jul'], ['august', 'Aug'],
+      ['september', 'Sep'], ['oktober', 'Okt'], ['november', 'Nov'], ['dezember', 'Dez']
+    ];
+    let horizonChart = null;
+
+    function getHorizonAngles(azDeg) {
+      const az = ((Math.round(azDeg) % 360) + 360) % 360;
+      return { dtm: VOIBOS_DTM[az], dsm: VOIBOS_DSM[az], az };
+    }
+
+    function updateShadingCard(pos) {
+      const el = document.getElementById('kpiShading');
+      const sub = document.getElementById('kpiShadingSub');
+      if (!el || !sub) return;
+      const h = getHorizonAngles(pos.azimuth);
+      const diffDsm = pos.elevation - h.dsm;
+      const diffDtm = pos.elevation - h.dtm;
+
+      if (pos.elevation <= 0) {
+        el.innerHTML = `<span class="badge neutral"><span class="dot"></span> Nacht</span>`;
+        sub.textContent = `DSM: ${fmtDe(h.dsm, 1)}° · DTM: ${fmtDe(h.dtm, 1)}° bei ${Math.round(pos.azimuth)}°`;
+      } else if (diffDsm >= 0) {
+        el.innerHTML = `<span class="badge ok"><span class="dot"></span> Direkte Sonne</span>`;
+        sub.textContent = `+${fmtDe(diffDsm, 1)}° über Hindernis (DSM ${fmtDe(h.dsm, 1)}°)`;
+      } else if (diffDtm < 0) {
+        el.innerHTML = `<span class="badge low"><span class="dot"></span> Bergschatten</span>`;
+        sub.textContent = `${fmtDe(diffDtm, 1)}° unter Gelände (DTM ${fmtDe(h.dtm, 1)}°)`;
+      } else {
+        el.innerHTML = `<span class="badge warn"><span class="dot"></span> Beschattet (DSM)</span>`;
+        sub.textContent = `${fmtDe(diffDsm, 1)}° unter Hindernis (${fmtDe(h.dsm, 1)}°)`;
+      }
+    }
+
+    function renderMonthlySunGrid() {
+      const grid = document.getElementById('monthlySunGrid');
+      if (!grid) return;
+      const currentMonthIdx = new Date().getMonth();
+      grid.innerHTML = '';
+      MONTH_KEYS.forEach(([key, label], idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'month-sun-chip' + (idx === currentMonthIdx ? ' active' : '');
+        chip.innerHTML = `<div class="m-name">${label}</div><div class="m-val">${VOIBOS_MONTHLY_SUN[key] || '—'} h</div>`;
+        grid.appendChild(chip);
+      });
+    }
+
+    function renderHorizonChart(p) {
+      const canvas = document.getElementById('horizonChart');
+      if (!canvas) return;
+      const params = p || getParams();
+      const now = new Date();
+      const currentPos = calcSolarPosition(now, params.lat, params.lon);
+
+      // Berechne heutige Sonnenbahn im 10-Minuten-Takt
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      const sunPath = [];
+      let firstSun = null;
+      let lastSun = null;
+
+      for (let m = 0; m < 1440; m += 10) {
+        const dt = new Date(startOfDay.getTime() + m * 60000);
+        const pos = calcSolarPosition(dt, params.lat, params.lon);
+        if (pos.elevation >= -1) {
+          const azRound = Math.round(pos.azimuth);
+          const dsmH = getHorizonAngles(azRound).dsm;
+          sunPath.push({ x: pos.azimuth, y: Math.max(0, pos.elevation), time: dt.toTimeString().slice(0, 5) });
+          if (pos.elevation >= dsmH) {
+            if (!firstSun) firstSun = dt.toTimeString().slice(0, 5);
+            lastSun = dt.toTimeString().slice(0, 5);
+          }
+        }
+      }
+
+      const badge = document.getElementById('horizonWindowBadge');
+      if (badge) {
+        if (firstSun && lastSun) {
+          badge.className = 'badge ok';
+          badge.textContent = `Direkte Sonne heute: ${firstSun} – ${lastSun} Uhr`;
+        } else {
+          badge.className = 'badge neutral';
+          badge.textContent = 'Heute ganztags im Horizontschatten (DSM)';
+        }
+      }
+
+      // Beschränke X-Achse auf sinnvollen Bereich 60° (NO/O) bis 300° (W/NW)
+      const dsmPoints = [];
+      const dtmPoints = [];
+      for (let az = 60; az <= 300; az++) {
+        dsmPoints.push({ x: az, y: VOIBOS_DSM[az % 360] });
+        dtmPoints.push({ x: az, y: VOIBOS_DTM[az % 360] });
+      }
+
+      const nowPoint = (currentPos.elevation >= 0 && currentPos.azimuth >= 60 && currentPos.azimuth <= 300)
+        ? [{ x: currentPos.azimuth, y: currentPos.elevation }]
+        : [];
+
+      if (horizonChart) horizonChart.destroy();
+      horizonChart = new Chart(canvas.getContext('2d'), {
+        type: 'scatter',
+        data: {
+          datasets: [
+            {
+              label: 'Horizont Hindernisse (DSM)',
+              data: dsmPoints,
+              showLine: true,
+              borderColor: 'rgba(148, 163, 184, 0.8)',
+              backgroundColor: 'rgba(100, 116, 139, 0.25)',
+              fill: 'origin',
+              pointRadius: 0,
+              borderWidth: 1.5
+            },
+            {
+              label: 'Horizont Gelände (DTM)',
+              data: dtmPoints,
+              showLine: true,
+              borderColor: 'rgba(56, 189, 248, 0.75)',
+              borderDash: [5, 4],
+              fill: false,
+              pointRadius: 0,
+              borderWidth: 1.5
+            },
+            {
+              label: 'Heutige Sonnenbahn',
+              data: sunPath,
+              showLine: true,
+              borderColor: '#f59e0b',
+              backgroundColor: 'transparent',
+              pointRadius: 0,
+              borderWidth: 2.5
+            },
+            {
+              label: 'Sonne aktuell',
+              data: nowPoint,
+              showLine: false,
+              borderColor: '#fef08a',
+              backgroundColor: '#f59e0b',
+              pointRadius: 7,
+              pointHoverRadius: 9,
+              borderWidth: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', intersect: false },
+          scales: {
+            x: {
+              type: 'linear',
+              min: 60,
+              max: 300,
+              title: { display: true, text: 'Azimut (°) — 90° O · 180° S · 270° W', color: '#94a3b8' },
+              ticks: {
+                color: '#94a3b8',
+                stepSize: 30,
+                callback: v => ({60:'60°',90:'90° O',120:'120°',150:'150°',180:'180° S',210:'210°',240:'240°',270:'270° W',300:'300°'}[v] || v + '°')
+              },
+              grid: { color: '#334155' }
+            },
+            y: {
+              min: 0,
+              max: 70,
+              title: { display: true, text: 'Höhenwinkel (°)', color: '#94a3b8' },
+              ticks: { color: '#94a3b8', callback: v => v + '°' },
+              grid: { color: '#334155' }
+            }
+          },
+          plugins: {
+            legend: { labels: { color: '#f1f5f9' } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: Azimut ${Math.round(ctx.parsed.x)}°, Höhe ${fmtDe(ctx.parsed.y, 1)}°`
+              }
+            }
+          }
+        }
+      });
+    }
+
     function updateSunPositionCard(p) {
       const el = document.getElementById('kpiSunPos');
       const sub = document.getElementById('kpiSunPosSub');
@@ -992,6 +1223,7 @@
       const azRound = Math.round(pos.azimuth);
       const comp = azimuthToCompass(pos.azimuth);
 
+      updateShadingCard(pos);
       if (pos.elevation >= 0) {
         el.textContent = `${fmtDe(pos.elevation, 1)}° · ${azRound}° (${comp})`;
         el.style.color = pos.elevation < 15 ? 'var(--accent)' : 'var(--text)';
@@ -2012,7 +2244,9 @@
     loadVrmConfig();
     syncChemSwitch();
     updateSunPositionCard();
-    setInterval(() => updateSunPositionCard(), 60000);
+    renderMonthlySunGrid();
+    renderHorizonChart();
+    setInterval(() => { updateSunPositionCard(); renderHorizonChart(); }, 60000);
     loadForecast(true);
   </script>
 </body>
